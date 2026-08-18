@@ -12,7 +12,7 @@
  *   - "Global" tab shows per-repo comments; "DM" tab is a future feature placeholder
  */
 import React, { useState, useEffect, useRef } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCodeBranch,
@@ -28,6 +28,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { fetchComments, postComment } from "../utils/axios/userApi";
 import { useAuth } from "../context/AuthContext";
+import { useRepoLikes } from "../utils/axios/useUser";
 
 /* ─── Language badge colours ─────────────────────────────────── */
 const LANG_COLORS = {
@@ -42,6 +43,7 @@ const LANG_COLORS = {
 /* ═══════════════════════════════════════════════════════════════ */
 const RepoDetailPage = () => {
   const { state }  = useLocation();
+  const navigate   = useNavigate();
   const repo       = state?.repo;
 
   // Auth context — used to determine which messages are "self" (own user)
@@ -50,16 +52,18 @@ const RepoDetailPage = () => {
   const [chatTab,     setChatTab]     = useState("global");
   const [messages,    setMessages]    = useState([]);
   const [msgInput,    setMsgInput]    = useState("");
-  const [liked,       setLiked]       = useState(false);
   const [commLoading, setCommLoading] = useState(false); // loading state for comment fetch
   const [commError,   setCommError]   = useState("");    // error state for comment operations
   const [sending,     setSending]     = useState(false); // sending state for new comment
+
+  // Derived repo fields with safe fallbacks
+  const repoId      = repo?.id;
+  const { likesCount, liked, toggleLike, toggling } = useRepoLikes(repoId);
 
   // Ref to auto-scroll the chat to the latest message
   const chatBottomRef = useRef(null);
 
   // Derived repo fields with safe fallbacks
-  const repoId      = repo?.id;
   const repoName    = repo?.repoName || repo?.name || "Repository";
   const description = repo?.description || "No description provided.";
   const stars       = repo?.stars      ?? 0;
@@ -126,6 +130,18 @@ const RepoDetailPage = () => {
     }
   };
 
+  const handleLikeClick = async () => {
+    if (!user) {
+      navigate("/login");
+      return;
+    }
+    try {
+      await toggleLike();
+    } catch (err) {
+      console.error("Like toggle error:", err);
+    }
+  };
+
   /**
    * Formats a comment's createdAt ISO string into a short human-readable time.
    * Falls back to "just now" if the timestamp is missing.
@@ -188,16 +204,17 @@ const RepoDetailPage = () => {
 
         {/* Social actions bar */}
         <div className="bg-white border-b border-slate-100 px-6 py-2.5 flex items-center gap-6">
-          {/* Like toggle — purely local state for now */}
+          {/* Like toggle — live backend integration */}
           <button
-            onClick={() => setLiked((p) => !p)}
+            onClick={handleLikeClick}
+            disabled={toggling}
             className={[
-              "flex items-center gap-1.5 text-sm font-medium transition-colors cursor-pointer border-0 bg-transparent",
+              "flex items-center gap-1.5 text-sm font-medium transition-colors cursor-pointer border-0 bg-transparent disabled:opacity-50",
               liked ? "text-rose-500" : "text-slate-400 hover:text-rose-400",
             ].join(" ")}
           >
             <FontAwesomeIcon icon={faHeart} />
-            {liked ? 235 : 234} Likes
+            {likesCount} {likesCount === 1 ? "Like" : "Likes"}
           </button>
           {/* Comment count — shows real count from fetched messages */}
           <button className="flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-green-600 transition-colors cursor-pointer border-0 bg-transparent">

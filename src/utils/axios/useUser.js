@@ -22,6 +22,10 @@ import {
   connectGitHub,
   fetchGitHubStatus,
   fetchGitHubRepos,
+  fetchRepoLikeStatus,
+  likeRepo,
+  unlikeRepo,
+  fetchUserLikedRepos,
 } from "./userApi";
 
 /**
@@ -347,3 +351,86 @@ export const useGitHubRepos = () => {
 
   return { data, loading, error, refetch: load };
 };
+
+// Hook to manage likes for a repository
+export const useRepoLikes = (repoId) => {
+  const [likesCount, setLikesCount] = useState(0);
+  const [liked, setLiked] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [toggling, setToggling] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadStatus = useCallback(async () => {
+    if (!repoId) return;
+    try {
+      setLoading(true);
+      const res = await fetchRepoLikeStatus(repoId);
+      setLikesCount(res.likesCount || 0);
+      setLiked(!!res.liked);
+    } catch (err) {
+      console.error("Failed to load repo like status:", err);
+    } finally {
+      setLoading(false);
+    }
+  }, [repoId]);
+
+  useEffect(() => {
+    loadStatus();
+  }, [loadStatus]);
+
+  const toggleLike = async () => {
+    if (!repoId || toggling) return;
+    const previousLiked = liked;
+    const previousCount = likesCount;
+
+    // Optimistic UI update
+    setLiked(!previousLiked);
+    setLikesCount(previousLiked ? Math.max(0, previousCount - 1) : previousCount + 1);
+    setToggling(true);
+
+    try {
+      if (previousLiked) {
+        await unlikeRepo(repoId);
+      } else {
+        await likeRepo(repoId);
+      }
+    } catch (err) {
+      // Revert state on error
+      setLiked(previousLiked);
+      setLikesCount(previousCount);
+      setError(err.response?.data?.message || err.message || "Failed to update like");
+      throw err;
+    } finally {
+      setToggling(false);
+    }
+  };
+
+  return { likesCount, liked, loading, toggling, error, toggleLike, refetch: loadStatus };
+};
+
+// Hook to fetch user's liked repositories
+export const useLikedRepos = () => {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const getLiked = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+      const res = await fetchUserLikedRepos();
+      setData(Array.isArray(res) ? res : []);
+    } catch (err) {
+      setError(err.response?.data || err.message || "Failed to load liked repositories");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    getLiked();
+  }, [getLiked]);
+
+  return { data, loading, error, refetch: getLiked };
+};
+

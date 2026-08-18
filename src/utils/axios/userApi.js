@@ -88,3 +88,30 @@ export const postComment = async (repoId, content) => {
   const resp = await api.post(`repos/${repoId}/comments`, { content });
   return resp.data;
 };
+
+// ─── Like APIs ──────────────────────────────────────────────────────────────
+
+export const fetchRepoLikes = async (repoId) => {
+  const resp = await api.get(`likes/getRepoLikes/${repoId}`);
+  return resp.data;
+};
+
+export const fetchRepoLikeStatus = async (repoId) => {
+  const resp = await api.get(`likes/status/${repoId}`);
+  return resp.data;
+};
+
+export const likeRepo = async (repoId) => {
+  const resp = await api.post(`likes/getRepoLikes/${repoId}`);
+  return resp.data;
+};
+
+export const unlikeRepo = async (repoId) => {
+  const resp = await api.delete(`likes/getRepoLikes/${repoId}`);
+  return resp.data;
+};
+
+export const fetchUserLikedRepos = async () => {
+  const resp = await api.get("likes/me");
+  return resp.data;
+};
