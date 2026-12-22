@@ -8,6 +8,7 @@ const Register = () => {
 
   const [formData, setFormData] = useState({
     username: "",
+    email: "",
     password: "",
     confirmPassword: "",
   });
@@ -37,6 +38,10 @@ const Register = () => {
       setValidationError("Username must be at least 3 characters");
       return;
     }
+    if (!formData.email.trim()) {
+      setValidationError("Email is required");
+      return;
+    }
     if (!formData.password) {
       setValidationError("Password is required");
       return;
@@ -54,12 +59,19 @@ const Register = () => {
     setError("");
     try {
       await register({
-        username: formData.username,
+        username: formData.username.trim(),
+        email: formData.email.trim(),
         password: formData.password,
       });
-      navigate("/dashboard");
+      navigate("/");
     } catch (err) {
-      setError(err.response?.data || "Registration failed. Try a different username.");
+      const data = err.response?.data;
+      setError(
+        data?.message ||
+          (typeof data === "string"
+            ? data
+            : "Registration failed. Try a different email or username.")
+      );
     } finally {
       setLoading(false);
     }
@@ -79,6 +91,18 @@ const Register = () => {
               value={formData.username}
               onChange={handleChange}
               placeholder="Min 3 characters"
+              className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition"
+            />
+          </div>
+
+          <div>
+            <label className="block text-gray-700 text-sm font-medium mb-1">Email</label>
+            <input
+              type="email"
+              name="email"
+              value={formData.email}
+              onChange={handleChange}
+              placeholder="you@example.com"
               className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-black focus:border-transparent transition"
             />
           </div>

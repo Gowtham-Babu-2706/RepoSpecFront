@@ -28,6 +28,13 @@ import {
   fetchUserLikedRepos,
 } from "./userApi";
 
+const extractErrorMessage = (err, fallback) => {
+  const data = err.response?.data;
+  if (typeof data === "string" && data.trim()) return data;
+  if (data && typeof data === "object" && data.message) return data.message;
+  return err.message || fallback;
+};
+
 /**
  * useUser — fetches and paginates the authenticated user's repositories.
  *
@@ -79,7 +86,7 @@ export const useUser = (initialParams = {}) => {
       setTotalPages(res.totalPages || 0);
       setTotalElements(res.totalElements || 0);
     } catch (err) {
-      setError(err.response?.data || err.message || "Failed to load repositories");
+      setError(extractErrorMessage(err, "Failed to load repositories"));
     } finally {
       setLoading(false);
     }
@@ -155,7 +162,7 @@ export const usePublicRepos = (initialParams = {}) => {
       setTotalPages(res.totalPages || 0);
       setTotalElements(res.totalElements || 0);
     } catch (err) {
-      setError(err.response?.data || err.message || "Failed to load public repositories");
+      setError(extractErrorMessage(err, "Failed to load public repositories"));
     } finally {
       setLoading(false);
     }
@@ -209,7 +216,7 @@ export const useRepoStats = () => {
       const data = await fetchRepoStats();
       setStats(data);
     } catch (err) {
-      setError(err.response?.data || err.message || "Failed to load statistics");
+      setError(extractErrorMessage(err, "Failed to load statistics"));
     } finally {
       setLoading(false);
     }
@@ -237,7 +244,7 @@ export const useCreateRepo = () => {
       setSuccess(true);
       return res;
     } catch (err) {
-      setError(err.response?.data || err.message || "Upload failed");
+      setError(extractErrorMessage(err, "Upload failed"));
       throw err;
     } finally {
       setLoading(false);
@@ -287,7 +294,7 @@ export const useConnectGitHub = () => {
       setSuccess(true);
       return res;
     } catch (err) {
-      setError(err.response?.data || err.message || "Connection failed");
+      setError(extractErrorMessage(err, "Connection failed"));
       throw err;
     } finally {
       setLoading(false);
@@ -309,13 +316,12 @@ export const useSyncRepos = () => {
       setLoading(true);
       setError("");
       setSuccess(false);
-      const res = await syncGitHubRepos();
+      const res = await fetchGitHubRepos();
       setSuccess(true);
-      console.log(res)
       setData(res)
       return res;
     } catch (err) {
-      setError(err.response?.data || err.message || "Sync failed");
+      setError(extractErrorMessage(err, "Sync failed"));
       throw err;
     } finally {
       setLoading(false);
@@ -336,10 +342,9 @@ export const useGitHubRepos = () => {
       setLoading(true);
       setError("");
       const res = await fetchGitHubRepos();
-      console.log(res)
       setData(Array.isArray(res) ? res : []);
     } catch (err) {
-      setError(err.response?.data || err.message || "Failed to load GitHub repositories");
+      setError(extractErrorMessage(err, "Failed to load GitHub repositories"));
     } finally {
       setLoading(false);
     }
@@ -421,7 +426,7 @@ export const useLikedRepos = () => {
       const res = await fetchUserLikedRepos();
       setData(Array.isArray(res) ? res : []);
     } catch (err) {
-      setError(err.response?.data || err.message || "Failed to load liked repositories");
+      setError(extractErrorMessage(err, "Failed to load liked repositories"));
     } finally {
       setLoading(false);
     }

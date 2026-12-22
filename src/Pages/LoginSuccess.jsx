@@ -1,34 +1,51 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 
 const LoginSuccess = () => {
   const navigate = useNavigate();
-  const { loginWithToken } = useAuth();
+  const { loginWithToken, refreshUser } = useAuth();
   const [error, setError] = useState("");
+  const handledRef = useRef(false);
 
   useEffect(() => {
-    // Parse query params sent by OAuthSuccessHandler.java
-    const params       = new URLSearchParams(window.location.search);
-    const token        = params.get("token");
-    const id           = params.get("id");
-    const username     = params.get("username");
-    const githubUsername = params.get("githubUsername");
+    if (handledRef.current) return;
+    handledRef.current = true;
 
-    if (!token || !username) {
-      setError("GitHub login failed — missing token or user info. Please try again.");
-      return;
-    }
+    const handleOAuthRedirect = async () => {
+      const params = new URLSearchParams(window.location.search);
+      const token = params.get("token");
+      const id = params.get("id");
+      const username = params.get("username");
+      const githubUsername = params.get("githubUsername");
 
-    try {
-      // Hydrate AuthContext + localStorage with the OAuth session data
-      // id is a UUID string from the backend (User#id is GenerationType.UUID)
-      loginWithToken({ token, id, username, githubUsername });
-      navigate("/", { replace: true }); // replace so back button doesn't return here
-    } catch {
-      setError("Failed to store session. Please try again.");
-    }
-  }, [navigate, loginWithToken]);
+      if (token && username) {
+        try {
+          loginWithToken({ token, id, username, githubUsername });
+          navigate("/", { replace: true });
+        } catch {
+          setError("Failed to store session. Please try again.");
+        }
+        return;
+      }
+
+      // GitHub connect redirect (/github-connected): refresh profile via /auth/me
+      const storedToken = localStorage.getItem("token");
+      if (!storedToken) {
+        setError("Please log in with email and password first.");
+        return;
+      }
+
+      try {
+        await refreshUser();
+        navigate("/", { replace: true });
+      } catch {
+        setError("GitHub connection could not be verified. Please try again.");
+      }
+    };
+
+    handleOAuthRedirect();
+  }, [navigate, loginWithToken, refreshUser]);
 
 
   if (error) {

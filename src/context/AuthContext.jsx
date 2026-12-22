@@ -2,23 +2,30 @@
  * AuthContext.jsx — Global authentication state for the RepoSpec frontend.
  *
  * What it stores:
- *   user  : { id, username, githubUsername } | null
+ *   user  : { id, username, email, githubUsername } | null
  *   token : JWT string | null
  *
  * Persistence:
  *   Both token and user are mirrored in localStorage so that a page refresh
- *   restores the session without a round-trip to the backend.
+ *   restores the session and verifies it with GET /api/v1/auth/me.
  *
  * Login flows:
- *   1. Email/password: Login.jsx calls login() → POST /api/v3/auth/login
- *   2. GitHub OAuth:   OAuthSuccessHandler redirects to /login-success with
- *      query params; LoginSuccess.jsx calls loginWithToken() directly.
- *   3. Registration:   Register.jsx calls register() → POST /api/v3/auth/register
+ *   1. Email/password: Login.jsx calls login() → POST /api/v1/auth/login
+ *   2. GitHub OAuth:   OAuthSuccessHandler redirects after connecting GitHub
+ *   3. Registration:   Register.jsx calls register() → POST /api/v1/auth/register
  */
-import React, { createContext, useContext, useState, useEffect } from "react";
-import { loginUserApi, registerUser } from "../utils/axios/userApi";
+import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { loginUserApi, registerUser, fetchCurrentUser } from "../utils/axios/userApi";
 
 const AuthContext = createContext(null);
+
+const mapAuthResponseToUser = (data) => ({
+  id: data.userid ?? data.id ?? null,
+  username: data.username ?? "",
+  email: data.email ?? "",
+  githubUsername: data.githubUsername ?? null,
+  githubConnected: Boolean(data.githubConnected ?? data.githubUsername),
+});
 
 /**
  * AuthProvider — wraps the entire app (in App.jsx) to make auth state
@@ -30,33 +37,78 @@ export const AuthProvider = ({ children }) => {
   const [loading, setLoading] = useState(true); // true during hydration from localStorage
 
   /**
-   * On mount: hydrate state from localStorage.
-   * This runs once and restores the session if the user previously logged in.
+   * On mount: hydrate state from localStorage and validate token via /auth/me.
    */
   useEffect(() => {
-    const storedToken = localStorage.getItem("token");
-    const storedUser  = localStorage.getItem("user");
-    if (storedToken && storedUser) {
+    let active = true;
+
+    const hydrateSession = async () => {
+      const storedToken = localStorage.getItem("token");
+      const storedUser  = localStorage.getItem("user");
+
+      if (!storedToken) {
+        if (active) setLoading(false);
+        return;
+      }
+
       setToken(storedToken);
-      setUser(JSON.parse(storedUser));
-    }
-    setLoading(false); // signal that auth check is complete (ProtectedRoute uses this)
+      if (storedUser) {
+        try {
+          setUser(JSON.parse(storedUser));
+        } catch {
+          localStorage.removeItem("user");
+        }
+      }
+
+      try {
+        const me = await fetchCurrentUser();
+        if (!active) return;
+        const userInfo = mapAuthResponseToUser(me);
+        setUser(userInfo);
+        localStorage.setItem("user", JSON.stringify(userInfo));
+      } catch (err) {
+        if (!active) return;
+        if (err.response && (err.response.status === 401 || err.response.status === 403)) {
+          setToken(null);
+          setUser(null);
+          localStorage.removeItem("token");
+          localStorage.removeItem("user");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    hydrateSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    const storedToken = localStorage.getItem("token");
+    if (!storedToken) return null;
+    const me = await fetchCurrentUser();
+    const userInfo = mapAuthResponseToUser(me);
+    setUser(userInfo);
+    localStorage.setItem("user", JSON.stringify(userInfo));
+    return userInfo;
   }, []);
 
   /**
-   * Authenticates with username/password via the REST API.
+   * Authenticates with email/password via the REST API.
    * On success, stores token + user in both state and localStorage.
    *
-   * @param {{ username: string, password: string }} credentials
-   * @returns {{ id, username, githubUsername }} the stored user info
+   * @param {{ email: string, password: string }} credentials
+   * @returns {{ id, username, email, githubUsername, githubConnected }} the stored user info
    * @throws Axios error on invalid credentials (handled by Login.jsx)
    */
-  const login = async (credentials) => {
+  const login = useCallback(async (credentials) => {
     setLoading(true);
     try {
       const data = await loginUserApi(credentials);
       setToken(data.token);
-      const userInfo = { id: data.id, username: data.username, githubUsername: data.githubUsername };
+      const userInfo = mapAuthResponseToUser(data);
       setUser(userInfo);
       localStorage.setItem("token", data.token);
       localStorage.setItem("user", JSON.stringify(userInfo));
@@ -64,21 +116,21 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   /**
    * Registers a new account and immediately logs the user in.
    * Same behaviour as login() — sets token + user everywhere.
    *
-   * @param {{ username: string, password: string }} payload
-   * @returns {{ id, username, githubUsername }}
+   * @param {{ username: string, email: string, password: string }} payload
+   * @returns {{ id, username, email, githubUsername, githubConnected }}
    */
-  const register = async (payload) => {
+  const register = useCallback(async (payload) => {
     setLoading(true);
     try {
       const data = await registerUser(payload);
       setToken(data.token);
-      const userInfo = { id: data.id, username: data.username, githubUsername: data.githubUsername };
+      const userInfo = mapAuthResponseToUser(data);
       setUser(userInfo);
       localStorage.setItem("token", data.token);
       localStorage.setItem("user", JSON.stringify(userInfo));
@@ -86,18 +138,18 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   /**
    * Clears all auth state and removes localStorage entries.
    * Called by NavBar's Logout button.
    */
-  const logout = () => {
+  const logout = useCallback(() => {
     setToken(null);
     setUser(null);
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-  };
+  }, []);
 
   /**
    * Called by LoginSuccess.jsx after a GitHub OAuth redirect.
@@ -106,13 +158,18 @@ export const AuthProvider = ({ children }) => {
    *
    * @param {{ token: string, id: number|string, username: string, githubUsername: string }} params
    */
-  const loginWithToken = ({ token, id, username, githubUsername }) => {
-    const userInfo = { id, username, githubUsername };
+  const loginWithToken = useCallback(({ token, id, username, githubUsername }) => {
+    const userInfo = {
+      id,
+      username,
+      githubUsername: githubUsername ?? null,
+      githubConnected: Boolean(githubUsername),
+    };
     setToken(token);
     setUser(userInfo);
     localStorage.setItem("token", token);
     localStorage.setItem("user", JSON.stringify(userInfo));
-  };
+  }, []);
 
   /**
    * Patches the githubUsername in the stored user object without a full re-login.
@@ -120,17 +177,21 @@ export const AuthProvider = ({ children }) => {
    *
    * @param {string} githubUsername
    */
-  const updateGithubUsername = (githubUsername) => {
+  const updateGithubUsername = useCallback((githubUsername) => {
     setUser((prev) => {
       if (!prev) return null;
-      const updated = { ...prev, githubUsername };
+      const updated = {
+        ...prev,
+        githubUsername,
+        githubConnected: Boolean(githubUsername),
+      };
       localStorage.setItem("user", JSON.stringify(updated));
       return updated;
     });
-  };
+  }, []);
 
   return (
-    <AuthContext.Provider value={{ user, token, login, loginWithToken, register, logout, loading, updateGithubUsername }}>
+    <AuthContext.Provider value={{ user, token, login, loginWithToken, register, logout, refreshUser, loading, updateGithubUsername }}>
       {children}
     </AuthContext.Provider>
   );

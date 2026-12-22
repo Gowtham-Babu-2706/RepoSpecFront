@@ -12,6 +12,21 @@ export const loginUserApi = async (data) => {
   return resp.data;
 };
 
+export const fetchCurrentUser = async () => {
+  const resp = await api.get("auth/me");
+  return resp.data;
+};
+
+export const changePasswordApi = async (data) => {
+  const resp = await api.post("auth/change-password", data);
+  return resp.data;
+};
+
+export const initiateGithubConnect = async () => {
+  const resp = await api.get("auth/github/connect");
+  return resp.data;
+};
+
 // ─── Repository APIs ──────────────────────────────────────────────────────────
 
 export const fetchUserRepos = async ({
@@ -45,37 +60,30 @@ export const fetchPublicRepos = async ({
   return resp.data;
 };
 
-
 export const fetchRepoStats = async () => {
   const resp = await api.get("repo/stats");
   return resp.data;
 };
-
 
 export const createRepoData = async (data) => {
   const resp = await api.post("repo", data);
   return resp.data;
 };
 
-
 export const connectGitHub = async (data) => {
   const resp = await api.post("github/connect", data);
   return resp.data;
 };
-
 
 export const fetchGitHubRepos = async () => {
   const resp = await api.post("github/sync");
   return resp.data;
 };
 
-
 export const fetchGitHubStatus = async () => {
   const resp = await api.get("github/status");
   return resp.data;
 };
-
-
 
 // ─── Comment APIs ──────────────────────────────────────────────────────────
 
@@ -86,6 +94,33 @@ export const fetchComments = async (repoId) => {
 
 export const postComment = async (repoId, content) => {
   const resp = await api.post(`repos/${repoId}/comments`, { content });
+  return resp.data;
+};
+
+export const deleteComment = async (repoId, commentId) => {
+  const resp = await api.delete(`repos/${repoId}/comments/${commentId}`);
+  return resp.data;
+};
+
+export const updateComment = async (repoId, commentId, content) => {
+  const resp = await api.put(`repos/${repoId}/comments/${commentId}`, content);
+  return resp.data;
+};
+
+// ─── Comment Reply APIs ────────────────────────────────────────────────────
+
+export const fetchCommentReplies = async (commentId) => {
+  const resp = await api.get(`comment/${commentId}/reply`);
+  return resp.data;
+};
+
+export const postCommentReply = async (commentId, content) => {
+  const resp = await api.post(`comment/${commentId}/reply`, { content });
+  return resp.data;
+};
+
+export const deleteCommentReply = async (commentId, replyId) => {
+  const resp = await api.delete(`comment/${commentId}/reply/${replyId}`);
   return resp.data;
 };
 

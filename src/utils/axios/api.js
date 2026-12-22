@@ -1,7 +1,7 @@
 /**
  * api.js — Preconfigured Axios instance for all backend requests.
  *
- * Base URL : http://localhost:8081/api/v3/
+ * Base URL : http://localhost:8080/api/v1 (via api-gateway)
  * Timeout  : 20 seconds
  *
  * Interceptors:
@@ -10,9 +10,13 @@
  */
 import axios from "axios";
 
+export const GATEWAY_ORIGIN = import.meta.env.VITE_API_ORIGIN || "http://localhost:8080";
+export const AUTH_ORIGIN = import.meta.env.VITE_AUTH_ORIGIN || "http://localhost:8081";
+
 const api = axios.create({
-    baseURL: "https://repospec.freedynamicdns.net/api/v3/",
+    baseURL: import.meta.env.VITE_API_BASE_URL || `${GATEWAY_ORIGIN}/api/v1`,
     timeout: 20000,
+    withCredentials: true,
     headers: {
         "Content-Type": "application/json",
     }
@@ -42,13 +46,18 @@ api.interceptors.response.use(
     (response) => response,
     (error) => {
         if (error.response && (error.response.status === 401 || error.response.status === 403)) {
-            localStorage.removeItem("token");
-            localStorage.removeItem("user");
-            // Only redirect if we're not on public pages or hitting public endpoints
             const path = window.location.pathname;
             const requestUrl = error.config?.url || "";
+            const isAuthAttempt = requestUrl.includes("auth/login") || requestUrl.includes("auth/register");
+
+            if (!isAuthAttempt) {
+                localStorage.removeItem("token");
+                localStorage.removeItem("user");
+            }
+
+            // Only redirect if we're not on public pages or hitting public endpoints
             const isPublicRoute = path === "/" || path === "/login" || path === "/register" || path === "/search";
-            const isPublicEndpoint = requestUrl.includes("repo/public") || requestUrl.includes("auth/");
+            const isPublicEndpoint = requestUrl.includes("repo/public") || isAuthAttempt;
 
             if (!isPublicRoute && !isPublicEndpoint) {
                 window.location.href = "/login?error=session_expired";
