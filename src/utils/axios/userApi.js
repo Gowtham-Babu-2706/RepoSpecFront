@@ -76,13 +76,41 @@ export const connectGitHub = async (data) => {
 };
 
 export const fetchGitHubRepos = async () => {
-  const resp = await api.post("github/sync");
+  const resp = await api.post("github/repositories/fetch");
+  return resp.data;
+};
+
+export const fetchSavedGithubRepositories = async () => {
+  const resp = await api.get("github/repositories");
+  return resp.data;
+};
+
+export const fetchSavedGithubRepositoryById = async (id) => {
+  const resp = await api.get(`github/repositories/${id}`);
+  return resp.data;
+};
+
+export const saveGithubRepository = async (repo) => {
+  const resp = await api.post("github/repositories/save", repo);
+  return resp.data;
+};
+
+export const saveGithubRepositoriesBulk = async (repos) => {
+  const resp = await api.post("github/repositories/save/bulk", repos);
+  return resp.data;
+};
+
+export const deleteSavedGithubRepository = async (id) => {
+  const resp = await api.delete(`github/repositories/${id}`);
   return resp.data;
 };
 
 export const fetchGitHubStatus = async () => {
-  const resp = await api.get("github/status");
-  return resp.data;
+  const resp = await api.get("auth/me");
+  return {
+    connected: Boolean(resp.data?.githubConnected),
+    githubUsername: resp.data?.githubUsername || "",
+  };
 };
 
 // ─── Comment APIs ──────────────────────────────────────────────────────────

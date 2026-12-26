@@ -11,11 +11,11 @@
 import axios from "axios";
 
 export const GATEWAY_ORIGIN = import.meta.env.VITE_API_ORIGIN || "http://localhost:8080";
-export const AUTH_ORIGIN = import.meta.env.VITE_AUTH_ORIGIN || "http://localhost:8081";
+export const GITHUB_OAUTH_PATH = import.meta.env.VITE_GITHUB_OAUTH_PATH || "/oauth2/authorization/github";
 
 const api = axios.create({
     baseURL: import.meta.env.VITE_API_BASE_URL || `${GATEWAY_ORIGIN}/api/v1`,
-    timeout: 20000,
+    timeout: Number(import.meta.env.VITE_API_TIMEOUT_MS) || 20000,
     withCredentials: true,
     headers: {
         "Content-Type": "application/json",

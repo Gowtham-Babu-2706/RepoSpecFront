@@ -121,6 +121,8 @@ const DateDivider = ({ label }) => (
   </div>
 );
 
+const CHAT_POLL_INTERVAL_MS = Number(import.meta.env.VITE_CHAT_POLL_INTERVAL_MS) || 3000;
+
 /* ─── Main Community Component ─────────────────────────────────────────────── */
 
 const Community = () => {
@@ -169,7 +171,7 @@ const Community = () => {
   useEffect(() => {
     if (!user) return;
     loadMessages(false);
-    pollingRef.current = setInterval(() => loadMessages(true), 3000);
+    pollingRef.current = setInterval(() => loadMessages(true), CHAT_POLL_INTERVAL_MS);
     return () => clearInterval(pollingRef.current);
   }, [user, loadMessages]);
 

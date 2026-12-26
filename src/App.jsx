@@ -11,7 +11,7 @@ import MyReposPage from "./Pages/MyReposPage";
 import Community from "./Pages/Community";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { initiateGithubConnect } from "./utils/axios/userApi";
-import { GATEWAY_ORIGIN } from "./utils/axios/api";
+import { GATEWAY_ORIGIN, GITHUB_OAUTH_PATH } from "./utils/axios/api";
 
 const GithubConnectBanner = () => {
   const { user, loading } = useAuth();
@@ -27,7 +27,7 @@ const GithubConnectBanner = () => {
     setConnectError("");
     try {
       const data = await initiateGithubConnect();
-      const authUrl = data?.authorizationUrl || "/oauth2/authorization/github";
+      const authUrl = data?.authorizationUrl || GITHUB_OAUTH_PATH;
       const targetUrl = authUrl.startsWith("http")
         ? authUrl
         : `${GATEWAY_ORIGIN}${authUrl}`;

@@ -22,6 +22,7 @@ import {
   connectGitHub,
   fetchGitHubStatus,
   fetchGitHubRepos,
+  fetchSavedGithubRepositories,
   fetchRepoLikeStatus,
   likeRepo,
   unlikeRepo,
@@ -69,7 +70,7 @@ export const useUser = (initialParams = {}) => {
     language: "",
     sortField: "stars",
     sortOrder: "desc",
-    size: 9,
+    size: Number(import.meta.env.VITE_DEFAULT_PAGE_SIZE) || 9,
     ...initialParams
   });
 
@@ -145,7 +146,7 @@ export const usePublicRepos = (initialParams = {}) => {
     language: "",
     sortField: "stars",
     sortOrder: "desc",
-    size: 9,
+    size: Number(import.meta.env.VITE_DEFAULT_PAGE_SIZE) || 9,
     ...initialParams
   });
 
@@ -331,8 +332,8 @@ export const useSyncRepos = () => {
   return { sync, loading, error, success, data };
 };
 
-// Hook to fetch GitHub repos for preview (no DB save)
-export const useGitHubRepos = () => {
+// Hook to fetch GitHub repos from GitHub API via github-service (no DB save)
+export const useGitHubRepos = (enabled = true) => {
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -351,8 +352,38 @@ export const useGitHubRepos = () => {
   }, []);
 
   useEffect(() => {
-    load();
-  }, [load]);
+    if (enabled) {
+      load();
+    }
+  }, [enabled, load]);
+
+  return { data, loading, error, refetch: load };
+};
+
+// Hook to fetch saved repositories from github-service DB
+export const useSavedGithubRepos = (enabled = true) => {
+  const [data, setData] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError("");
+      const res = await fetchSavedGithubRepositories();
+      setData(Array.isArray(res) ? res : []);
+    } catch (err) {
+      setError(extractErrorMessage(err, "Failed to load saved repositories"));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (enabled) {
+      load();
+    }
+  }, [enabled, load]);
 
   return { data, loading, error, refetch: load };
 };

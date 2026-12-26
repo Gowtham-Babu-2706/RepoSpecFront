@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faStar, faCodeBranch, faExternalLinkAlt, faCalendarAlt, faLock, faGlobe, faCheck, faSpinner, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
-import { createRepoData } from "./axios/userApi";
+import { saveGithubRepository } from "./axios/userApi";
 
 
 export const Card = ({ repo }) => {
@@ -10,9 +10,18 @@ export const Card = ({ repo }) => {
   const navigate = useNavigate();
   if (!repo) return null;
 
+  const repoName = repo.repoName || repo.name || repo.full_name || repo.fullName || "Repository";
+  const owner = repo.owner || (repo.full_name || repo.fullName || "").split("/")[0] || "";
+  const isPrivate = repo.visibility === "private" || Boolean(repo.private) || Boolean(repo.isPrivate);
+  const visibility = repo.visibility || (isPrivate ? "private" : "public");
+  const fullLink = repo.fullLink || repo.html_url || repo.htmlUrl || "#";
+  const stars = repo.stars ?? repo.stargazers_count ?? 0;
+  const forksCount = repo.forksCount ?? repo.forks_count ?? repo.forks ?? 0;
+  const rawUpdatedAt = repo.updatedAt || repo.updated_at;
+
   // Format date safely
-  const formattedDate = repo.updatedAt
-    ? new Date(repo.updatedAt).toLocaleDateString(undefined, {
+  const formattedDate = rawUpdatedAt
+    ? new Date(rawUpdatedAt).toLocaleDateString(undefined, {
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -28,24 +37,29 @@ export const Card = ({ repo }) => {
         {/* Title and Visibility */}
         <div className="flex items-start justify-between gap-2 mb-2 ">
           <h3 className="font-semibold text-lg text-black tracking-tight line-clamp-1 hover:underline">
-            <a href={repo.fullLink} target="_blank" rel="noopener noreferrer">
-              {repo.repoName || repo.name}
+            <a
+              href={fullLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {repoName}
             </a>
           </h3>
           <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-            repo.visibility === "private" 
+            isPrivate
               ? "bg-red-50 text-red-700 border-red-200" 
               : "bg-gray-100 text-gray-700 border-gray-200"
           }`}>
-            <FontAwesomeIcon icon={repo.visibility === "private" ? faLock : faGlobe} className="text-[10px]" />
-            {repo.visibility || "public"}
+            <FontAwesomeIcon icon={isPrivate ? faLock : faGlobe} className="text-[10px]" />
+            {visibility}
           </span>
         </div>
 
         {/* Owner Info */}
-        {repo.owner && (
+        {owner && (
           <p className="text-xs text-gray-500 mb-3">
-            by <span className="font-medium">@{repo.owner}</span>
+            by <span className="font-medium">@{owner}</span>
           </p>
         )}
 
@@ -72,11 +86,11 @@ export const Card = ({ repo }) => {
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1" title="Stars">
               <FontAwesomeIcon icon={faStar} className="text-yellow-500" />
-              {repo.stars || 0}
+              {stars}
             </span>
             <span className="flex items-center gap-1" title="Forks">
               <FontAwesomeIcon icon={faCodeBranch} className="text-gray-500" />
-              {repo.forksCount || 0}
+              {forksCount}
             </span>
           </div>
 
@@ -93,7 +107,7 @@ export const Card = ({ repo }) => {
 
           {/* GitHub link button */}
           <a
-            href={repo.fullLink}
+            href={fullLink}
             target="_blank"
             rel="noopener noreferrer"
             onClick={(e) => e.stopPropagation()}
@@ -111,7 +125,7 @@ export const Card = ({ repo }) => {
 };
 
 
-export const MyReposPageCard = ({ repo }) => {
+export const MyReposPageCard = ({ repo, isImported = false, onImported }) => {
 
   const navigate = useNavigate();
   const [importState, setImportState] = useState("idle"); // "idle" | "loading" | "success" | "error"
@@ -119,25 +133,42 @@ export const MyReposPageCard = ({ repo }) => {
 
   if (!repo) return null;
 
+  const effectiveState = isImported ? "success" : importState;
+  const repoName = repo.repoName || repo.name || repo.full_name || repo.fullName || "Repository";
+  const isPrivate = repo.visibility === "private" || Boolean(repo.private) || Boolean(repo.isPrivate);
+  const visibility = repo.visibility || (isPrivate ? "private" : "public");
+  const fullLink = repo.html_url || repo.htmlUrl || repo.fullLink || "#";
+  const stars = repo.stargazers_count ?? repo.stars ?? 0;
+  const forksCount = repo.forks_count ?? repo.forks ?? repo.forksCount ?? 0;
+  const rawUpdatedAt = repo.updated_at || repo.updatedAt;
+
   const handleImport = async (e) => {
     e.stopPropagation();
-    if (importState === "loading" || importState === "success") return;
+    if (effectiveState === "loading" || effectiveState === "success") return;
     setImportState("loading");
     setImportError("");
     try {
-      await createRepoData({
-        repoName:    repo.repoName    || repo.fullName || "",
-        description: repo.description || "",
-        language:    repo.language    || "",
-        stars:       repo.stars       || 0,
-        forksCount:  repo.forks       ?? repo.forksCount ?? 0,
-        visibility:  repo.isPrivate   ? "private" : "public",
-        fullLink:    repo.htmlUrl     || repo.fullLink || "",
-        owner:       repo.owner       || "",
-        updatedAt:   repo.updatedAt   || null,
-        githubId:    repo.githubId    || null,
+      await saveGithubRepository({
+        id: repo.id ?? repo.githubRepositoryId ?? repo.githubId,
+        name: repo.name || repo.repoName,
+        full_name: repo.full_name || repo.fullName || repo.name,
+        html_url: repo.html_url || repo.htmlUrl || repo.fullLink,
+        clone_url: repo.clone_url || repo.cloneUrl || null,
+        private: isPrivate,
+        size: repo.size ?? 0,
+        description: repo.description || null,
+        language: repo.language || null,
+        stargazers_count: stars,
+        forks_count: forksCount,
+        open_issues_count: repo.open_issues_count ?? repo.openIssues ?? 0,
+        created_at: repo.created_at || repo.createdAt || null,
+        updated_at: rawUpdatedAt || null,
+        pushed_at: repo.pushed_at || repo.pushedAt || null,
+        default_branch: repo.default_branch || repo.defaultBranch || null,
+        fork: Boolean(repo.fork ?? repo.isFork),
       });
       setImportState("success");
+      onImported?.(repo);
     } catch (err) {
       setImportError(err.response?.data?.message || err.message || "Import failed");
       setImportState("error");
@@ -146,8 +177,8 @@ export const MyReposPageCard = ({ repo }) => {
   };
 
   // Format date safely
-  const formattedDate = repo.updatedAt
-    ? new Date(repo.updatedAt).toLocaleDateString(undefined, {
+  const formattedDate = rawUpdatedAt
+    ? new Date(rawUpdatedAt).toLocaleDateString(undefined, {
         year: "numeric",
         month: "short",
         day: "numeric",
@@ -156,23 +187,29 @@ export const MyReposPageCard = ({ repo }) => {
 
   return (
     <div
-      className="bg-white border border-gray-200 rounded-xl p-6 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between h-full min-h-[220px] "
+      onClick={() => navigate("/repo-detail", { state: { repo } })}
+      className="bg-white border border-gray-200 rounded-xl p-6 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between h-full min-h-[220px] cursor-pointer"
     >
       <div>
         {/* Title and Visibility */}
         <div className="flex items-start justify-between gap-2 mb-2">
           <h3 className="font-semibold text-lg text-black tracking-tight line-clamp-1 hover:underline">
-            <a href={repo.htmlUrl || repo.fullLink} target="_blank" rel="noopener noreferrer">
-              {repo.repoName || repo.name || repo.fullName}
+            <a
+              href={fullLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {repoName}
             </a>
           </h3>
           <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-            (repo.isPrivate || repo.visibility === "private")
+            isPrivate
               ? "bg-red-50 text-red-700 border-red-200"
               : "bg-gray-100 text-gray-700 border-gray-200"
           }`}>
-            <FontAwesomeIcon icon={(repo.isPrivate || repo.visibility === "private") ? faLock : faGlobe} className="text-[10px]" />
-            {repo.isPrivate ? "private" : (repo.visibility || "public")}
+            <FontAwesomeIcon icon={isPrivate ? faLock : faGlobe} className="text-[10px]" />
+            {visibility}
           </span>
         </div>
 
@@ -200,11 +237,11 @@ export const MyReposPageCard = ({ repo }) => {
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-1" title="Stars">
               <FontAwesomeIcon icon={faStar} className="text-yellow-500" />
-              {repo.stars || 0}
+              {stars}
             </span>
             <span className="flex items-center gap-1" title="Forks">
               <FontAwesomeIcon icon={faCodeBranch} className="text-gray-500" />
-              {repo.forks ?? repo.forksCount ?? 0}
+              {forksCount}
             </span>
           </div>
 
@@ -221,22 +258,22 @@ export const MyReposPageCard = ({ repo }) => {
 
           <button
             onClick={handleImport}
-            disabled={importState === "loading" || importState === "success"}
-            title={importState === "error" ? importError : undefined}
+            disabled={effectiveState === "loading" || effectiveState === "success"}
+            title={effectiveState === "error" ? importError : undefined}
             className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ${
-              importState === "success"
+              effectiveState === "success"
                 ? "bg-green-600 text-white"
-                : importState === "error"
+                : effectiveState === "error"
                 ? "bg-red-600 text-white"
                 : "bg-slate-900 hover:bg-slate-800 text-white"
             }`}
           >
-            {importState === "loading" && <FontAwesomeIcon icon={faSpinner} className="animate-spin" />}
-            {importState === "success" && <FontAwesomeIcon icon={faCheck} />}
-            {importState === "error"   && <FontAwesomeIcon icon={faTriangleExclamation} />}
-            {importState === "loading"  ? "Importing…"
-              : importState === "success" ? "Imported"
-              : importState === "error"   ? "Failed"
+            {effectiveState === "loading" && <FontAwesomeIcon icon={faSpinner} className="animate-spin" />}
+            {effectiveState === "success" && <FontAwesomeIcon icon={faCheck} />}
+            {effectiveState === "error"   && <FontAwesomeIcon icon={faTriangleExclamation} />}
+            {effectiveState === "loading"  ? "Importing…"
+              : effectiveState === "success" ? "Imported"
+              : effectiveState === "error"   ? "Failed"
               : "Import"}
           </button>
         </div>

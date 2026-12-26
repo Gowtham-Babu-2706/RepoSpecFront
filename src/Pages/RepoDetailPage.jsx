@@ -63,6 +63,8 @@ const formatTime = (createdAt) => {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
+const GITHUB_WEB_URL = import.meta.env.VITE_GITHUB_WEB_URL || "https://github.com";
+
 /* ─── Language badge colours ─────────────────────────────────── */
 const LANG_COLORS = {
   Rust:       "bg-orange-100 text-orange-700 border-orange-200",
@@ -99,13 +101,16 @@ const RepoDetailPage = () => {
 
   const chatBottomRef = useRef(null);
 
-  const repoName = repo?.repoName || repo?.name || "Repository";
+  const repoName = repo?.repoName || repo?.name || repo?.full_name || repo?.fullName || "Repository";
   const description = repo?.description || "No description provided.";
-  const stars = repo?.stars ?? 0;
-  const forks = repo?.forksCount ?? 0;
+  const stars = repo?.stars ?? repo?.stargazers_count ?? 0;
+  const forks = repo?.forksCount ?? repo?.forks_count ?? repo?.forks ?? 0;
   const language = repo?.language || "JavaScript";
-  const visibility = repo?.visibility || "public";
-  const owner = repo?.owner || "unknown";
+  const isPrivate = repo?.visibility === "private" || Boolean(repo?.private) || Boolean(repo?.isPrivate);
+  const visibility = repo?.visibility || (isPrivate ? "private" : "public");
+  const owner = repo?.owner || (repo?.full_name || repo?.fullName || "").split("/")[0] || "unknown";
+  const fullLink = repo?.fullLink || repo?.html_url || repo?.htmlUrl;
+  const cloneUrl = repo?.clone_url || repo?.cloneUrl || fullLink || `${GITHUB_WEB_URL}/${owner}/${repoName}`;
   const langColor = LANG_COLORS[language] || LANG_COLORS.default;
 
   // Load all replies for a given comment
@@ -326,7 +331,7 @@ const RepoDetailPage = () => {
               <p>{description}</p>
               <div className="mt-4 p-3 bg-slate-50 rounded-xl border border-slate-200 font-mono text-xs text-slate-700 overflow-x-auto">
                 <span className="text-green-600">$</span>{" "}
-                git clone {repo?.fullLink || `https://github.com/${owner}/${repoName}`}
+                git clone {cloneUrl}
               </div>
             </div>
           </div>

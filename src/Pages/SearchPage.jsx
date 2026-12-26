@@ -34,14 +34,14 @@ const LANGUAGES = [
 ];
 
 const SORT_OPTIONS = [
-  { label: "Most Stars",        field: "stars",      order: "desc" },
-  { label: "Least Stars",       field: "stars",      order: "asc"  },
-  { label: "Most Forks",        field: "forksCount", order: "desc" },
-  { label: "Recently Updated",  field: "updatedAt",  order: "desc" },
-  { label: "Oldest Updated",    field: "updatedAt",  order: "asc"  },
+  { label: "Most Stars", field: "stars", order: "desc" },
+  { label: "Least Stars", field: "stars", order: "asc" },
+  { label: "Most Forks", field: "forksCount", order: "desc" },
+  { label: "Recently Updated", field: "updatedAt", order: "desc" },
+  { label: "Oldest Updated", field: "updatedAt", order: "asc" },
 ];
 
-const PAGE_SIZE = 9;
+const PAGE_SIZE = Number(import.meta.env.VITE_DEFAULT_PAGE_SIZE) || 9;
 
 // ─── Skeleton Card ─────────────────────────────────────────────────────────────
 
@@ -67,16 +67,16 @@ const SkeletonCard = () => (
 // ─── Main Component ────────────────────────────────────────────────────────────
 
 const SearchPage = () => {
-  const [query, setQuery]         = useState("");
-  const [language, setLanguage]   = useState("All");
-  const [sortIdx, setSortIdx]     = useState(0);
-  const [page, setPage]           = useState(0);
+  const [query, setQuery] = useState("");
+  const [language, setLanguage] = useState("All");
+  const [sortIdx, setSortIdx] = useState(0);
+  const [page, setPage] = useState(0);
 
-  const [repos, setRepos]             = useState([]);
-  const [totalPages, setTotalPages]   = useState(0);
+  const [repos, setRepos] = useState([]);
+  const [totalPages, setTotalPages] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
-  const [loading, setLoading]         = useState(false);
-  const [error, setError]             = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const [langOpen, setLangOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
@@ -102,10 +102,10 @@ const SearchPage = () => {
     try {
       const sort = SORT_OPTIONS[sIdx];
       const data = await fetchPublicRepos({
-        search:    q,
-        language:  lang === "All" ? "" : lang,
-        page:      pg,
-        size:      PAGE_SIZE,
+        search: q,
+        language: lang === "All" ? "" : lang,
+        page: pg,
+        size: PAGE_SIZE,
         sortField: sort.field,
         sortOrder: sort.order,
       });
@@ -147,9 +147,9 @@ const SearchPage = () => {
   // ── Pagination helpers ────────────────────────────────────────────────────
   const renderPageButtons = () =>
     Array.from({ length: totalPages }, (_, i) => i).map((pg) => {
-      const isCurrent  = pg === page;
+      const isCurrent = pg === page;
       const nearCurrent = Math.abs(pg - page) <= 2;
-      const isEdge      = pg === 0 || pg === totalPages - 1;
+      const isEdge = pg === 0 || pg === totalPages - 1;
 
       if (!nearCurrent && !isEdge) {
         if (pg === 1 || pg === totalPages - 2)
@@ -160,11 +160,10 @@ const SearchPage = () => {
         <button
           key={pg}
           onClick={() => setPage(pg)}
-          className={`w-9 h-9 rounded-lg text-sm font-semibold transition cursor-pointer ${
-            isCurrent
+          className={`w-9 h-9 rounded-lg text-sm font-semibold transition cursor-pointer ${isCurrent
               ? "bg-green-600 text-white shadow-sm shadow-green-200"
               : "bg-white border border-slate-200 text-slate-600 hover:border-green-400 hover:text-green-700"
-          }`}
+            }`}
         >
           {pg + 1}
         </button>
@@ -238,11 +237,10 @@ const SearchPage = () => {
                     <button
                       key={lang}
                       onClick={() => { setLanguage(lang); setLangOpen(false); setPage(0); }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${
-                        language === lang
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${language === lang
                           ? "bg-green-50 text-green-700 font-semibold"
                           : "text-slate-600 hover:bg-slate-50"
-                      }`}
+                        }`}
                     >
                       {lang}
                     </button>
@@ -271,11 +269,10 @@ const SearchPage = () => {
                     <button
                       key={idx}
                       onClick={() => { setSortIdx(idx); setSortOpen(false); setPage(0); }}
-                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${
-                        sortIdx === idx
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${sortIdx === idx
                           ? "bg-green-50 text-green-700 font-semibold"
                           : "text-slate-600 hover:bg-slate-50"
-                      }`}
+                        }`}
                     >
                       {opt.label}
                     </button>
@@ -399,4 +396,4 @@ const SearchPage = () => {
   );
 };
 
-export default SearchPage;
+export default SearchPage;
