@@ -49,15 +49,16 @@ api.interceptors.response.use(
             const path = window.location.pathname;
             const requestUrl = error.config?.url || "";
             const isAuthAttempt = requestUrl.includes("auth/login") || requestUrl.includes("auth/register");
+            const isHealthPing = requestUrl.includes("/internal/") || requestUrl.includes("/health/");
 
-            if (!isAuthAttempt) {
+            if (!isAuthAttempt && !isHealthPing) {
                 localStorage.removeItem("token");
                 localStorage.removeItem("user");
             }
 
             // Only redirect if we're not on public pages or hitting public endpoints
             const isPublicRoute = path === "/" || path === "/login" || path === "/register" || path === "/search";
-            const isPublicEndpoint = requestUrl.includes("repo/public") || isAuthAttempt;
+            const isPublicEndpoint = requestUrl.includes("repo/public") || isAuthAttempt || isHealthPing;
 
             if (!isPublicRoute && !isPublicEndpoint) {
                 window.location.href = "/login?error=session_expired";

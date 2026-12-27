@@ -1,5 +1,18 @@
 import api from "./api";
 
+// ─── Service Wake-Up ──────────────────────────────────────────────────────────
+
+export const wakeUpServices = async () => {
+  try {
+    await Promise.allSettled([
+      api.get("/internal/auth/health"),
+      api.get("/internal/github/health"),
+    ]);
+  } catch (error) {
+    console.error("Wake-up request failed", error);
+  }
+};
+
 // ─── Authentication APIs ──────────────────────────────────────────────────────
 
 export const registerUser = async (data) => {

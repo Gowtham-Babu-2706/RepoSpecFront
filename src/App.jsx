@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Routes, Route } from "react-router-dom";
 import Home from "./Pages/FirstPage/Home";
 import NavBar from "./utils/NavBar";
@@ -10,7 +10,7 @@ import RepoDetailPage from "./Pages/RepoDetailPage";
 import MyReposPage from "./Pages/MyReposPage";
 import Community from "./Pages/Community";
 import { AuthProvider, useAuth } from "./context/AuthContext";
-import { initiateGithubConnect } from "./utils/axios/userApi";
+import { initiateGithubConnect, wakeUpServices } from "./utils/axios/userApi";
 import { GATEWAY_ORIGIN, GITHUB_OAUTH_PATH } from "./utils/axios/api";
 
 const GithubConnectBanner = () => {
@@ -65,6 +65,10 @@ const GithubConnectBanner = () => {
 };
 
 const App = () => {
+  useEffect(() => {
+    wakeUpServices();
+  }, []);
+
   return (
     <AuthProvider>
       <div className="flex h-screen overflow-hidden bg-slate-50">
