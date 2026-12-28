@@ -5,8 +5,8 @@ import api from "./api";
 export const wakeUpServices = async () => {
   try {
     await Promise.allSettled([
-      api.get("/internal/auth/health"),
-      api.get("/internal/github/health"),
+      api.get("/internal/health"),
+      api.get("/internal/health"),
     ]);
   } catch (error) {
     console.error("Wake-up request failed", error);
@@ -108,10 +108,6 @@ export const saveGithubRepository = async (repo) => {
   return resp.data;
 };
 
-export const saveGithubRepositoriesBulk = async (repos) => {
-  const resp = await api.post("github/repositories/save/bulk", repos);
-  return resp.data;
-};
 
 export const deleteSavedGithubRepository = async (id) => {
   const resp = await api.delete(`github/repositories/${id}`);
