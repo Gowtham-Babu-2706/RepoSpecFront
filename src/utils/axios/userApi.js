@@ -5,8 +5,8 @@ import api from "./api";
 export const wakeUpServices = async () => {
   try {
     await Promise.allSettled([
-      api.get("/internal/health"),
-      api.get("/internal/health"),
+      api.get("/internal/auth/health"),
+      api.get("/internal/github/health"),
     ]);
   } catch (error) {
     console.error("Wake-up request failed", error);
