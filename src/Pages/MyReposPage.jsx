@@ -1,8 +1,7 @@
 import { useMemo, useState } from "react";
-import { faArrowRightLong, faSpinner, faFolderOpen, faCloudArrowDown, faCheckDouble } from "@fortawesome/free-solid-svg-icons";
+import { faArrowRightLong, faSpinner, faFolderOpen, faCloudArrowDown } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useGitHubRepos, useSavedGithubRepos } from "../utils/axios/useUser";
-import { saveGithubRepositoriesBulk } from "../utils/axios/userApi";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
 import { Card, MyReposPageCard } from "../utils/Card";
@@ -26,39 +25,11 @@ const MyReposPage = () => {
   } = useGitHubRepos(canFetch);
 
   const [activeTab, setActiveTab] = useState("github"); // "github" | "saved"
-  const [bulkLoading, setBulkLoading] = useState(false);
-  const [bulkMessage, setBulkMessage] = useState("");
-  const [bulkError, setBulkError] = useState("");
 
   const savedIds = useMemo(
     () => new Set(savedRepos.map((r) => r.id)),
     [savedRepos]
   );
-
-  const unsavedRepos = useMemo(
-    () => githubRepos.filter((r) => !savedIds.has(r.id)),
-    [githubRepos, savedIds]
-  );
-
-  const handleBulkImport = async () => {
-    if (unsavedRepos.length === 0 || bulkLoading) return;
-    setBulkLoading(true);
-    setBulkMessage("");
-    setBulkError("");
-    try {
-      await saveGithubRepositoriesBulk(unsavedRepos);
-      await refetchSaved();
-      setBulkMessage(`Imported ${unsavedRepos.length} repositories.`);
-    } catch (err) {
-      const data = err.response?.data;
-      setBulkError(
-        data?.message ||
-          (typeof data === "string" ? data : "Bulk import failed.")
-      );
-    } finally {
-      setBulkLoading(false);
-    }
-  };
 
   if (authLoading) {
     return (
@@ -100,21 +71,9 @@ const MyReposPage = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {isGithubTab && canFetch && unsavedRepos.length > 0 && (
-            <button
-              onClick={handleBulkImport}
-              disabled={bulkLoading}
-              className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-semibold transition disabled:opacity-50 flex items-center gap-1.5 cursor-pointer"
-            >
-              <FontAwesomeIcon icon={bulkLoading ? faSpinner : faCheckDouble} className={bulkLoading ? "animate-spin" : ""} />
-              {bulkLoading ? "Importing..." : `Import All (${unsavedRepos.length})`}
-            </button>
-          )}
-          <Link to={"/search"} className="text-sm font-semibold text-green-600 hover:text-green-700 flex items-center gap-1.5">
-            View All <FontAwesomeIcon icon={faArrowRightLong} />
-          </Link>
-        </div>
+        <Link to={"/search"} className="text-sm font-semibold text-green-600 hover:text-green-700 flex items-center gap-1.5">
+          View All <FontAwesomeIcon icon={faArrowRightLong} />
+        </Link>
       </div>
 
       {/* Tabs */}
@@ -140,17 +99,6 @@ const MyReposPage = () => {
           Saved in RepoSpec ({savedRepos.length})
         </button>
       </div>
-
-      {bulkMessage && (
-        <div className="mx-1 md:mx-10 mt-4 px-4 py-2.5 bg-green-50 border border-green-200 text-green-700 rounded-lg text-xs font-medium">
-          {bulkMessage}
-        </div>
-      )}
-      {bulkError && (
-        <div className="mx-1 md:mx-10 mt-4 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
-          {bulkError}
-        </div>
-      )}
 
       {isGithubTab && !canFetch ? (
         <div className="text-center py-16 px-4 bg-amber-50 rounded-xl border border-amber-200 my-8 max-w-2xl mx-auto">
