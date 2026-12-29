@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -9,9 +9,12 @@ import {
   faXmark,
   faSliders,
   faAngleDown,
+  faStar,
+  faCodeBranch,
+  faCodeCommit,
 } from "@fortawesome/free-solid-svg-icons";
 import { Card } from "../utils/Card";
-import { fetchPublicRepos } from "../utils/axios/userApi";
+import { searchGithubRepositories } from "../utils/axios/userApi";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -32,6 +35,30 @@ const LANGUAGES = [
   "Dart",
   "Shell",
 ];
+
+const STAR_OPTIONS = [
+  { label: "Any Stars", value: 0 },
+  { label: "1+ Stars", value: 1 },
+  { label: "10+ Stars", value: 10 },
+  { label: "50+ Stars", value: 50 },
+  { label: "100+ Stars", value: 100 },
+];
+
+const FORK_OPTIONS = [
+  { label: "Any Forks", value: 0 },
+  { label: "1+ Forks", value: 1 },
+  { label: "5+ Forks", value: 5 },
+  { label: "20+ Forks", value: 20 },
+  { label: "50+ Forks", value: 50 },
+];
+
+const FORK_TYPE_OPTIONS = [
+  { label: "All Types", value: "all" },
+  { label: "Original Only", value: "original" },
+  { label: "Forks Only", value: "forks" },
+];
+
+const BRANCH_OPTIONS = ["All", "main", "master", "develop"];
 
 const SORT_OPTIONS = [
   { label: "Most Stars", field: "stars", order: "desc" },
@@ -69,52 +96,58 @@ const SkeletonCard = () => (
 const SearchPage = () => {
   const [query, setQuery] = useState("");
   const [language, setLanguage] = useState("All");
+  const [minStars, setMinStars] = useState(0);
+  const [minForks, setMinForks] = useState(0);
+  const [forkType, setForkType] = useState("all");
+  const [branch, setBranch] = useState("All");
   const [sortIdx, setSortIdx] = useState(0);
   const [page, setPage] = useState(0);
 
-  const [repos, setRepos] = useState([]);
-  const [totalPages, setTotalPages] = useState(0);
-  const [totalElements, setTotalElements] = useState(0);
+  const [allRepos, setAllRepos] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  const [langOpen, setLangOpen] = useState(false);
-  const [sortOpen, setSortOpen] = useState(false);
+  const [openMenu, setOpenMenu] = useState(null);
 
   const debounceRef = useRef(null);
-  const langDropRef = useRef(null);
-  const sortDropRef = useRef(null);
+  const filtersRef = useRef(null);
 
   // ── Close dropdowns on outside click ─────────────────────────────────────
   useEffect(() => {
     const handler = (e) => {
-      if (langDropRef.current && !langDropRef.current.contains(e.target)) setLangOpen(false);
-      if (sortDropRef.current && !sortDropRef.current.contains(e.target)) setSortOpen(false);
+      if (filtersRef.current && !filtersRef.current.contains(e.target)) {
+        setOpenMenu(null);
+      }
     };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
   }, []);
 
   // ── Core fetch ────────────────────────────────────────────────────────────
-  const loadRepos = useCallback(async (q, lang, sIdx, pg) => {
+  const loadRepos = useCallback(async (filters) => {
     setLoading(true);
     setError("");
     try {
-      const sort = SORT_OPTIONS[sIdx];
-      const data = await fetchPublicRepos({
-        search: q,
-        language: lang === "All" ? "" : lang,
-        page: pg,
-        size: PAGE_SIZE,
-        sortField: sort.field,
-        sortOrder: sort.order,
+      const data = await searchGithubRepositories({
+        name: filters.query.trim(),
+        language: filters.language === "All" ? "" : filters.language,
+        star: filters.minStars,
+        forks: filters.minForks,
+        isFork:
+          filters.forkType === "all"
+            ? null
+            : filters.forkType === "forks",
+        branch: filters.branch === "All" ? "" : filters.branch,
       });
-      setRepos(data.content ?? []);
-      setTotalPages(data.totalPages ?? 0);
-      setTotalElements(data.totalElements ?? 0);
+      const list = Array.isArray(data) ? data : (data?.content ?? []);
+      setAllRepos(list);
     } catch (err) {
-      setError(err.response?.data?.message || "Failed to load repositories.");
-      setRepos([]);
+      if (err.response?.status === 401) {
+        setError("Please log in to search repositories.");
+      } else {
+        setError(err.response?.data?.message || "Failed to load repositories.");
+      }
+      setAllRepos([]);
     } finally {
       setLoading(false);
     }
@@ -125,24 +158,67 @@ const SearchPage = () => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
       setPage(0);
-      loadRepos(query, language, sortIdx, 0);
-    }, 400);
+      loadRepos({ query, language, minStars, minForks, forkType, branch });
+    }, 800);
     return () => clearTimeout(debounceRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, language, sortIdx]);
+  }, [query, language, minStars, minForks, forkType, branch, loadRepos]);
 
-  // ── Re-fetch when page changes (not triggered by filter/search) ───────────
-  const isFirstRender = useRef(true);
-  useEffect(() => {
-    if (isFirstRender.current) { isFirstRender.current = false; return; }
-    loadRepos(query, language, sortIdx, page);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page]);
+  // ── Client-side sorting & pagination over search results ──────────────────
+  const sortedRepos = useMemo(() => {
+    const sort = SORT_OPTIONS[sortIdx];
+    const copy = [...allRepos];
+    copy.sort((a, b) => {
+      if (sort.field === "stars") {
+        const va = a.stargazers_count ?? a.stars ?? 0;
+        const vb = b.stargazers_count ?? b.stars ?? 0;
+        return sort.order === "asc" ? va - vb : vb - va;
+      }
+      if (sort.field === "forksCount") {
+        const va = a.forks_count ?? a.forksCount ?? a.forks ?? 0;
+        const vb = b.forks_count ?? b.forksCount ?? b.forks ?? 0;
+        return sort.order === "asc" ? va - vb : vb - va;
+      }
+      const ta = new Date(a.updated_at || a.updatedAt || 0).getTime();
+      const tb = new Date(b.updated_at || b.updatedAt || 0).getTime();
+      return sort.order === "asc" ? ta - tb : tb - ta;
+    });
+    return copy;
+  }, [allRepos, sortIdx]);
+
+  const totalElements = sortedRepos.length;
+  const totalPages = Math.ceil(totalElements / PAGE_SIZE);
+  const repos = useMemo(
+    () => sortedRepos.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE),
+    [sortedRepos, page]
+  );
 
   const handleClearSearch = () => { setQuery(""); };
+  const handleClearAllFilters = () => {
+    setQuery("");
+    setLanguage("All");
+    setMinStars(0);
+    setMinForks(0);
+    setForkType("all");
+    setBranch("All");
+    setPage(0);
+  };
+
+  const hasActiveFilters =
+    Boolean(query) ||
+    language !== "All" ||
+    minStars > 0 ||
+    minForks > 0 ||
+    forkType !== "all" ||
+    branch !== "All";
 
   const activeLang = language === "All" ? "Language" : language;
+  const activeStar = STAR_OPTIONS.find((opt) => opt.value === minStars)?.label || `${minStars}+ Stars`;
+  const activeFork = FORK_OPTIONS.find((opt) => opt.value === minForks)?.label || `${minForks}+ Forks`;
+  const activeForkType = FORK_TYPE_OPTIONS.find((opt) => opt.value === forkType)?.label || "All Types";
+  const activeBranch = branch === "All" ? "Branch" : branch;
   const activeSort = SORT_OPTIONS[sortIdx].label;
+
+  const toggleMenu = (name) => setOpenMenu((prev) => (prev === name ? null : name));
 
   // ── Pagination helpers ────────────────────────────────────────────────────
   const renderPageButtons = () =>
@@ -215,28 +291,28 @@ const SearchPage = () => {
           </div>
 
           {/* Filter Row */}
-          <div className="flex flex-wrap items-center gap-3 mt-4">
+          <div ref={filtersRef} className="flex flex-wrap items-center gap-3 mt-4">
 
             {/* Language dropdown */}
-            <div ref={langDropRef} className="relative">
+            <div className="relative">
               <button
                 id="language-filter-btn"
-                onClick={() => { setLangOpen((o) => !o); setSortOpen(false); }}
+                onClick={() => toggleMenu("lang")}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-sm font-medium hover:border-green-400 hover:text-green-700 transition shadow-xs cursor-pointer"
               >
                 <FontAwesomeIcon icon={faFilter} className="text-xs" />
                 {activeLang}
                 <FontAwesomeIcon
                   icon={faAngleDown}
-                  className={`text-xs transition-transform ${langOpen ? "rotate-180" : ""}`}
+                  className={`text-xs transition-transform ${openMenu === "lang" ? "rotate-180" : ""}`}
                 />
               </button>
-              {langOpen && (
+              {openMenu === "lang" && (
                 <div className="absolute top-full mt-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1 min-w-[160px] max-h-64 overflow-y-auto">
                   {LANGUAGES.map((lang) => (
                     <button
                       key={lang}
-                      onClick={() => { setLanguage(lang); setLangOpen(false); setPage(0); }}
+                      onClick={() => { setLanguage(lang); setOpenMenu(null); setPage(0); }}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${language === lang
                           ? "bg-green-50 text-green-700 font-semibold"
                           : "text-slate-600 hover:bg-slate-50"
@@ -249,26 +325,153 @@ const SearchPage = () => {
               )}
             </div>
 
+            {/* Min stars dropdown */}
+            <div className="relative">
+              <button
+                id="stars-filter-btn"
+                onClick={() => toggleMenu("star")}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-sm font-medium hover:border-green-400 hover:text-green-700 transition shadow-xs cursor-pointer"
+              >
+                <FontAwesomeIcon icon={faStar} className="text-xs text-yellow-500" />
+                {activeStar}
+                <FontAwesomeIcon
+                  icon={faAngleDown}
+                  className={`text-xs transition-transform ${openMenu === "star" ? "rotate-180" : ""}`}
+                />
+              </button>
+              {openMenu === "star" && (
+                <div className="absolute top-full mt-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1 min-w-[160px]">
+                  {STAR_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => { setMinStars(opt.value); setOpenMenu(null); setPage(0); }}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${minStars === opt.value
+                          ? "bg-green-50 text-green-700 font-semibold"
+                          : "text-slate-600 hover:bg-slate-50"
+                        }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Min forks dropdown */}
+            <div className="relative">
+              <button
+                id="forks-filter-btn"
+                onClick={() => toggleMenu("fork")}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-sm font-medium hover:border-green-400 hover:text-green-700 transition shadow-xs cursor-pointer"
+              >
+                <FontAwesomeIcon icon={faCodeBranch} className="text-xs text-slate-500" />
+                {activeFork}
+                <FontAwesomeIcon
+                  icon={faAngleDown}
+                  className={`text-xs transition-transform ${openMenu === "fork" ? "rotate-180" : ""}`}
+                />
+              </button>
+              {openMenu === "fork" && (
+                <div className="absolute top-full mt-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1 min-w-[160px]">
+                  {FORK_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => { setMinForks(opt.value); setOpenMenu(null); setPage(0); }}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${minForks === opt.value
+                          ? "bg-green-50 text-green-700 font-semibold"
+                          : "text-slate-600 hover:bg-slate-50"
+                        }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Repo type (original vs fork) dropdown */}
+            <div className="relative">
+              <button
+                id="fork-type-filter-btn"
+                onClick={() => toggleMenu("type")}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-sm font-medium hover:border-green-400 hover:text-green-700 transition shadow-xs cursor-pointer"
+              >
+                {activeForkType}
+                <FontAwesomeIcon
+                  icon={faAngleDown}
+                  className={`text-xs transition-transform ${openMenu === "type" ? "rotate-180" : ""}`}
+                />
+              </button>
+              {openMenu === "type" && (
+                <div className="absolute top-full mt-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1 min-w-[160px]">
+                  {FORK_TYPE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      onClick={() => { setForkType(opt.value); setOpenMenu(null); setPage(0); }}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${forkType === opt.value
+                          ? "bg-green-50 text-green-700 font-semibold"
+                          : "text-slate-600 hover:bg-slate-50"
+                        }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Default branch dropdown */}
+            <div className="relative">
+              <button
+                id="branch-filter-btn"
+                onClick={() => toggleMenu("branch")}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-sm font-medium hover:border-green-400 hover:text-green-700 transition shadow-xs cursor-pointer"
+              >
+                <FontAwesomeIcon icon={faCodeCommit} className="text-xs text-slate-500" />
+                {activeBranch}
+                <FontAwesomeIcon
+                  icon={faAngleDown}
+                  className={`text-xs transition-transform ${openMenu === "branch" ? "rotate-180" : ""}`}
+                />
+              </button>
+              {openMenu === "branch" && (
+                <div className="absolute top-full mt-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1 min-w-[140px]">
+                  {BRANCH_OPTIONS.map((b) => (
+                    <button
+                      key={b}
+                      onClick={() => { setBranch(b); setOpenMenu(null); setPage(0); }}
+                      className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${branch === b
+                          ? "bg-green-50 text-green-700 font-semibold"
+                          : "text-slate-600 hover:bg-slate-50"
+                        }`}
+                    >
+                      {b}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
             {/* Sort dropdown */}
-            <div ref={sortDropRef} className="relative">
+            <div className="relative">
               <button
                 id="sort-btn"
-                onClick={() => { setSortOpen((o) => !o); setLangOpen(false); }}
+                onClick={() => toggleMenu("sort")}
                 className="flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white text-slate-600 text-sm font-medium hover:border-green-400 hover:text-green-700 transition shadow-xs cursor-pointer"
               >
                 <FontAwesomeIcon icon={faSliders} className="text-xs" />
                 {activeSort}
                 <FontAwesomeIcon
                   icon={faAngleDown}
-                  className={`text-xs transition-transform ${sortOpen ? "rotate-180" : ""}`}
+                  className={`text-xs transition-transform ${openMenu === "sort" ? "rotate-180" : ""}`}
                 />
               </button>
-              {sortOpen && (
+              {openMenu === "sort" && (
                 <div className="absolute top-full mt-2 left-0 z-30 bg-white border border-slate-200 rounded-xl shadow-lg p-1 min-w-[195px]">
                   {SORT_OPTIONS.map((opt, idx) => (
                     <button
                       key={idx}
-                      onClick={() => { setSortIdx(idx); setSortOpen(false); setPage(0); }}
+                      onClick={() => { setSortIdx(idx); setOpenMenu(null); setPage(0); }}
                       className={`w-full text-left px-3 py-2 rounded-lg text-sm transition cursor-pointer ${sortIdx === idx
                           ? "bg-green-50 text-green-700 font-semibold"
                           : "text-slate-600 hover:bg-slate-50"
@@ -281,13 +484,61 @@ const SearchPage = () => {
               )}
             </div>
 
-            {/* Active language chip */}
+            {/* Active filter chips */}
             {language !== "All" && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-50 text-green-700 border border-green-200 rounded-full text-xs font-semibold">
                 {language}
                 <button
                   onClick={() => { setLanguage("All"); setPage(0); }}
                   className="hover:text-green-900 cursor-pointer"
+                >
+                  <FontAwesomeIcon icon={faXmark} />
+                </button>
+              </span>
+            )}
+
+            {minStars > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-yellow-50 text-yellow-700 border border-yellow-200 rounded-full text-xs font-semibold">
+                {minStars}+ Stars
+                <button
+                  onClick={() => { setMinStars(0); setPage(0); }}
+                  className="hover:text-yellow-900 cursor-pointer"
+                >
+                  <FontAwesomeIcon icon={faXmark} />
+                </button>
+              </span>
+            )}
+
+            {minForks > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-semibold">
+                {minForks}+ Forks
+                <button
+                  onClick={() => { setMinForks(0); setPage(0); }}
+                  className="hover:text-blue-900 cursor-pointer"
+                >
+                  <FontAwesomeIcon icon={faXmark} />
+                </button>
+              </span>
+            )}
+
+            {forkType !== "all" && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-700 border border-slate-200 rounded-full text-xs font-semibold">
+                {activeForkType}
+                <button
+                  onClick={() => { setForkType("all"); setPage(0); }}
+                  className="hover:text-slate-900 cursor-pointer"
+                >
+                  <FontAwesomeIcon icon={faXmark} />
+                </button>
+              </span>
+            )}
+
+            {branch !== "All" && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-50 text-purple-700 border border-purple-200 rounded-full text-xs font-semibold">
+                branch: {branch}
+                <button
+                  onClick={() => { setBranch("All"); setPage(0); }}
+                  className="hover:text-purple-900 cursor-pointer"
                 >
                   <FontAwesomeIcon icon={faXmark} />
                 </button>
@@ -337,9 +588,9 @@ const SearchPage = () => {
                 ? `No results for "${query}". Try a different keyword or remove filters.`
                 : "No public repositories available yet. Check back later!"}
             </p>
-            {(query || language !== "All") && (
+            {hasActiveFilters && (
               <button
-                onClick={() => { setQuery(""); setLanguage("All"); setPage(0); }}
+                onClick={handleClearAllFilters}
                 className="mt-5 px-5 py-2 bg-slate-900 text-white rounded-lg text-sm font-semibold hover:bg-slate-800 transition cursor-pointer"
               >
                 Clear filters

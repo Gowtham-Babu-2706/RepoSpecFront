@@ -103,6 +103,26 @@ export const fetchSavedGithubRepositoryById = async (id) => {
   return resp.data;
 };
 
+export const searchGithubRepositories = async ({
+  name = "",
+  language = "",
+  star = null,
+  forks = null,
+  isFork = null,
+  branch = "",
+} = {}) => {
+  const params = {};
+  if (name) params.name = name;
+  if (language) params.language = language;
+  if (star !== null && star > 0) params.star = star;
+  if (forks !== null && forks > 0) params.forks = forks;
+  if (isFork !== null) params.isFork = isFork;
+  if (branch) params.branch = branch;
+
+  const resp = await api.get("github/repositories/search", { params });
+  return resp.data;
+};
+
 export const saveGithubRepository = async (repo) => {
   const resp = await api.post("github/repositories/save", repo);
   return resp.data;
