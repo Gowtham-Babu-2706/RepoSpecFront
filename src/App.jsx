@@ -82,6 +82,7 @@ const App = () => {
             <Route path="/login-success"    element={<LoginSuccess />} />
             <Route path="/github-connected" element={<LoginSuccess />} />
             <Route path="/repo-detail"      element={<RepoDetailPage />} />
+            <Route path="/repo-detail/:id"  element={<RepoDetailPage />} />
             <Route path="/my-repos"         element={<MyReposPage />} />
             <Route path="/search"           element={<SearchPage />} />
             <Route path="/community"        element={<Community />} />

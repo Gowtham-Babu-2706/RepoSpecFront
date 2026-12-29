@@ -25,7 +25,7 @@ import {
   fetchSavedGithubRepositories,
   fetchRepoLikeStatus,
   likeRepo,
-  unlikeRepo,
+  dislikeRepo,
   fetchUserLikedRepos,
 } from "./userApi";
 
@@ -388,23 +388,40 @@ export const useSavedGithubRepos = (enabled = true) => {
   return { data, loading, error, refetch: load };
 };
 
-// Hook to manage likes for a repository
+// Hook to manage likes and dislikes for a repository
 export const useRepoLikes = (repoId) => {
   const [likesCount, setLikesCount] = useState(0);
+  const [dislikesCount, setDislikesCount] = useState(0);
   const [liked, setLiked] = useState(false);
+  const [disliked, setDisliked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [error, setError] = useState("");
 
+  const applyServerState = (res) => {
+    setLikesCount(res?.likesCount ?? 0);
+    setDislikesCount(res?.dislikesCount ?? 0);
+    setLiked(Boolean(res?.liked));
+    setDisliked(Boolean(res?.disliked));
+  };
+
   const loadStatus = useCallback(async () => {
-    if (!repoId) return;
+    if (!repoId) {
+      setLikesCount(0);
+      setDislikesCount(0);
+      setLiked(false);
+      setDisliked(false);
+      setError("");
+      return;
+    }
     try {
       setLoading(true);
+      setError("");
       const res = await fetchRepoLikeStatus(repoId);
-      setLikesCount(res.likesCount || 0);
-      setLiked(!!res.liked);
+      applyServerState(res);
     } catch (err) {
-      console.error("Failed to load repo like status:", err);
+      setError(extractErrorMessage(err, "Failed to load reaction status"));
+      console.error("Failed to load repo reaction status:", err);
     } finally {
       setLoading(false);
     }
@@ -414,34 +431,59 @@ export const useRepoLikes = (repoId) => {
     loadStatus();
   }, [loadStatus]);
 
-  const toggleLike = async () => {
+  const toggleReaction = async (type) => {
     if (!repoId || toggling) return;
-    const previousLiked = liked;
-    const previousCount = likesCount;
 
-    // Optimistic UI update
-    setLiked(!previousLiked);
-    setLikesCount(previousLiked ? Math.max(0, previousCount - 1) : previousCount + 1);
-    setToggling(true);
+    const prev = { likesCount, dislikesCount, liked, disliked };
+    const isLike = type === "LIKE";
 
-    try {
-      if (previousLiked) {
-        await unlikeRepo(repoId);
-      } else {
-        await likeRepo(repoId);
+    if (isLike) {
+      const nextLiked = !prev.liked;
+      setLiked(nextLiked);
+      setLikesCount(nextLiked ? prev.likesCount + 1 : Math.max(0, prev.likesCount - 1));
+      if (nextLiked && prev.disliked) {
+        setDisliked(false);
+        setDislikesCount(Math.max(0, prev.dislikesCount - 1));
       }
+    } else {
+      const nextDisliked = !prev.disliked;
+      setDisliked(nextDisliked);
+      setDislikesCount(nextDisliked ? prev.dislikesCount + 1 : Math.max(0, prev.dislikesCount - 1));
+      if (nextDisliked && prev.liked) {
+        setLiked(false);
+        setLikesCount(Math.max(0, prev.likesCount - 1));
+      }
+    }
+
+    setToggling(true);
+    setError("");
+    try {
+      const res = isLike ? await likeRepo(repoId) : await dislikeRepo(repoId);
+      applyServerState(res);
     } catch (err) {
-      // Revert state on error
-      setLiked(previousLiked);
-      setLikesCount(previousCount);
-      setError(err.response?.data?.message || err.message || "Failed to update like");
+      setLikesCount(prev.likesCount);
+      setDislikesCount(prev.dislikesCount);
+      setLiked(prev.liked);
+      setDisliked(prev.disliked);
+      setError(err.response?.data?.message || err.message || "Failed to update reaction");
       throw err;
     } finally {
       setToggling(false);
     }
   };
 
-  return { likesCount, liked, loading, toggling, error, toggleLike, refetch: loadStatus };
+  return {
+    likesCount,
+    dislikesCount,
+    liked,
+    disliked,
+    loading,
+    toggling,
+    error,
+    toggleLike: () => toggleReaction("LIKE"),
+    toggleDislike: () => toggleReaction("DISLIKE"),
+    refetch: loadStatus,
+  };
 };
 
 // Hook to fetch user's liked repositories

@@ -145,22 +145,24 @@ export const fetchGitHubStatus = async () => {
 // ─── Comment APIs ──────────────────────────────────────────────────────────
 
 export const fetchComments = async (repoId) => {
-  const resp = await api.get(`repos/${repoId}/comments`);
+  const resp = await api.get(`github/repositories/${repoId}/comments`);
   return resp.data;
 };
 
-export const postComment = async (repoId, content) => {
-  const resp = await api.post(`repos/${repoId}/comments`, { content });
+export const postComment = async (repoId, payload) => {
+  const body = typeof payload === "string" ? { content: payload } : payload;
+  const resp = await api.post(`github/repositories/${repoId}/comments`, body);
   return resp.data;
 };
 
 export const deleteComment = async (repoId, commentId) => {
-  const resp = await api.delete(`repos/${repoId}/comments/${commentId}`);
+  const resp = await api.delete(`github/repositories/${repoId}/comments/${commentId}`);
   return resp.data;
 };
 
-export const updateComment = async (repoId, commentId, content) => {
-  const resp = await api.put(`repos/${repoId}/comments/${commentId}`, content);
+export const updateComment = async (repoId, commentId, payload) => {
+  const body = typeof payload === "string" ? { content: payload } : payload;
+  const resp = await api.put(`github/repositories/${repoId}/comments/${commentId}`, body);
   return resp.data;
 };
 
@@ -181,27 +183,29 @@ export const deleteCommentReply = async (commentId, replyId) => {
   return resp.data;
 };
 
-// ─── Like APIs ──────────────────────────────────────────────────────────────
-
-export const fetchRepoLikes = async (repoId) => {
-  const resp = await api.get(`likes/getRepoLikes/${repoId}`);
-  return resp.data;
-};
+// ─── Like / Dislike Reaction APIs ───────────────────────────────────────────
 
 export const fetchRepoLikeStatus = async (repoId) => {
-  const resp = await api.get(`likes/status/${repoId}`);
+  const resp = await api.get(`github/repositories/${repoId}/reactions`);
   return resp.data;
 };
 
 export const likeRepo = async (repoId) => {
-  const resp = await api.post(`likes/getRepoLikes/${repoId}`);
+  const resp = await api.post(`github/repositories/${repoId}/reactions/like`);
+  return resp.data;
+};
+
+export const dislikeRepo = async (repoId) => {
+  const resp = await api.post(`github/repositories/${repoId}/reactions/dislike`);
   return resp.data;
 };
 
 export const unlikeRepo = async (repoId) => {
-  const resp = await api.delete(`likes/getRepoLikes/${repoId}`);
+  const resp = await api.delete(`github/repositories/${repoId}/reactions`);
   return resp.data;
 };
+
+export const fetchRepoLikes = fetchRepoLikeStatus;
 
 export const fetchUserLikedRepos = async () => {
   const resp = await api.get("likes/me");

@@ -5,6 +5,13 @@ import { faStar, faCodeBranch, faExternalLinkAlt, faCalendarAlt, faLock, faGlobe
 import { saveGithubRepository } from "./axios/userApi";
 
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const getRepoDetailPath = (repo) =>
+  repo?.id && UUID_REGEX.test(String(repo.id))
+    ? `/repo-detail/${repo.id}`
+    : "/repo-detail";
+
 export const Card = ({ repo }) => {
 
   const navigate = useNavigate();
@@ -31,7 +38,7 @@ export const Card = ({ repo }) => {
   return (
     <div
       className="bg-white border-2 border-gray-200 rounded-xl p-6 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between h-full min-h-[220px] cursor-pointer"
-      onClick={() => navigate("/repo-detail", { state: { repo } })}
+      onClick={() => navigate(getRepoDetailPath(repo), { state: { repo } })}
     >
       <div>
         {/* Title and Visibility */}
@@ -187,7 +194,7 @@ export const MyReposPageCard = ({ repo, isImported = false, onImported }) => {
 
   return (
     <div
-      onClick={() => navigate("/repo-detail", { state: { repo } })}
+      onClick={() => navigate(getRepoDetailPath(repo), { state: { repo } })}
       className="bg-white border border-gray-200 rounded-xl p-6 shadow-xs hover:shadow-md transition-all duration-200 flex flex-col justify-between h-full min-h-[220px] cursor-pointer"
     >
       <div>

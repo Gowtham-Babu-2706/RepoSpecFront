@@ -10,15 +10,17 @@
  *       DELETE /api/v3/comment/{id}/reply/{replyId}
  *   - Supports comment deletion via DELETE /api/v3/repos/{repoId}/comments/{id}
  */
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCodeBranch,
   faStar,
-  faHeart,
+  faThumbsUp,
+  faThumbsDown,
   faComment,
   faShare,
+  faCheck,
   faGlobe,
   faLock,
   faPaperPlane,
@@ -28,17 +30,23 @@ import {
   faTrash,
   faChevronDown,
   faChevronUp,
+  faEllipsisVertical,
+  faPen,
 } from "@fortawesome/free-solid-svg-icons";
 import {
   fetchComments,
   postComment,
+  updateComment,
   deleteComment,
   fetchCommentReplies,
   postCommentReply,
   deleteCommentReply,
+  fetchSavedGithubRepositoryById,
 } from "../utils/axios/userApi";
 import { useAuth } from "../context/AuthContext";
 import { useRepoLikes } from "../utils/axios/useUser";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /* ─── Helpers ─────────────────────────────────────────────────── */
 const getAvatarColor = (username = "") => {
@@ -78,8 +86,11 @@ const LANG_COLORS = {
 /* ═══════════════════════════════════════════════════════════════ */
 const RepoDetailPage = () => {
   const { state } = useLocation();
+  const { id: routeRepoId } = useParams();
   const navigate = useNavigate();
-  const repo = state?.repo;
+  const [fetchedRepo, setFetchedRepo] = useState(null);
+  const [repoLoading, setRepoLoading] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
 
   // Auth context
   const { user } = useAuth();
@@ -96,8 +107,55 @@ const RepoDetailPage = () => {
   const [commError, setCommError] = useState("");
   const [sending, setSending] = useState(false);
 
-  const repoId = repo?.id;
-  const { likesCount, liked, toggleLike, toggling } = useRepoLikes(repoId);
+  const [openMenuKey, setOpenMenuKey] = useState(null);
+  const [editingCommentKey, setEditingCommentKey] = useState(null);
+  const [editInput, setEditInput] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+
+  const repo = state?.repo || fetchedRepo;
+
+  useEffect(() => {
+    if (state?.repo || !routeRepoId || !UUID_REGEX.test(routeRepoId)) return;
+
+    let active = true;
+    const loadRepo = async () => {
+      setRepoLoading(true);
+      try {
+        const data = await fetchSavedGithubRepositoryById(routeRepoId);
+        if (active) setFetchedRepo(data);
+      } catch (err) {
+        console.error("Failed to fetch repository details:", err);
+      } finally {
+        if (active) setRepoLoading(false);
+      }
+    };
+
+    loadRepo();
+    return () => {
+      active = false;
+    };
+  }, [state?.repo, routeRepoId]);
+
+  const repoId = repo?.id || routeRepoId;
+  const hasSavedRepoUuid = Boolean(repoId && UUID_REGEX.test(String(repoId)));
+  const {
+    likesCount,
+    dislikesCount,
+    liked,
+    disliked,
+    loading: reactionLoading,
+    toggling,
+    error: reactionError,
+    toggleLike,
+    toggleDislike,
+    refetch: refetchReactions,
+  } = useRepoLikes(hasSavedRepoUuid ? repoId : null);
+
+  useEffect(() => {
+    if (hasSavedRepoUuid) {
+      refetchReactions();
+    }
+  }, [user?.id, hasSavedRepoUuid, refetchReactions]);
 
   const chatBottomRef = useRef(null);
 
@@ -113,36 +171,47 @@ const RepoDetailPage = () => {
   const cloneUrl = repo?.clone_url || repo?.cloneUrl || fullLink || `${GITHUB_WEB_URL}/${owner}/${repoName}`;
   const langColor = LANG_COLORS[language] || LANG_COLORS.default;
 
+  // Close comment three-dot menu on outside click
+  useEffect(() => {
+    const handleOutsideClick = () => setOpenMenuKey(null);
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
   // Load all replies for a given comment
   const loadReplies = useCallback(async (commentId) => {
     try {
       const data = await fetchCommentReplies(commentId);
       setRepliesMap((prev) => ({ ...prev, [commentId]: data }));
-    } catch (err) {
-      console.error(`Failed to fetch replies for comment ${commentId}:`, err);
+    } catch {
+      // Reply service may not be configured yet
     }
   }, []);
 
-  // Fetch comments on mount and pre-fetch replies
+  // Fetch comments on mount
   useEffect(() => {
-    if (!repoId) return;
+    if (!hasSavedRepoUuid) return;
 
     const loadComments = async () => {
       setCommLoading(true);
       setCommError("");
       try {
         const data = await fetchComments(repoId);
-        const sorted = [...data].reverse();
-        setMessages(sorted);
+        const list = Array.isArray(data) ? data : [];
+        setMessages(list);
 
-        // Fetch replies for each comment in parallel
-        sorted.forEach((c) => {
+        list.forEach((c) => {
           if (c.id) {
             loadReplies(c.id);
           }
         });
       } catch (err) {
-        setCommError("Failed to load comments.");
+        const status = err.response?.status;
+        if (status === 401) {
+          setCommError("Please log in to view comments.");
+        } else {
+          setCommError(err.response?.data?.message || "Failed to load comments.");
+        }
         console.error("Comment fetch error:", err);
       } finally {
         setCommLoading(false);
@@ -150,22 +219,23 @@ const RepoDetailPage = () => {
     };
 
     loadComments();
-  }, [repoId, loadReplies]);
+  }, [repoId, hasSavedRepoUuid, loadReplies]);
 
   // Post top-level comment
   const sendMessage = async () => {
-    if (!msgInput.trim() || !repoId) return;
+    if (!msgInput.trim() || !hasSavedRepoUuid || !user) return;
 
     const content = msgInput.trim();
     setSending(true);
+    setCommError("");
     setMsgInput("");
 
     try {
-      const saved = await postComment(repoId, content);
+      const saved = await postComment(repoId, { content });
       setMessages((prev) => [...prev, saved]);
       setTimeout(() => chatBottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
     } catch (err) {
-      setCommError("Failed to send comment. Please try again.");
+      setCommError(err.response?.data?.message || "Failed to send comment. Please try again.");
       setMsgInput(content);
       console.error("Comment post error:", err);
     } finally {
@@ -173,18 +243,67 @@ const RepoDetailPage = () => {
     }
   };
 
+  // Start editing a comment
+  const handleStartEdit = (commentKey, comment) => {
+    setOpenMenuKey(null);
+    setCommError("");
+    setEditingCommentKey(commentKey);
+    setEditInput(comment.content || "");
+  };
+
+  // Save edited comment
+  const handleSaveEdit = async (commentId, commentKey) => {
+    const trimmed = editInput.trim();
+    if (!trimmed || editSaving) return;
+    if (!commentId) {
+      setCommError("Cannot edit comment: missing comment id from backend response.");
+      return;
+    }
+
+    setEditSaving(true);
+    setCommError("");
+    try {
+      const updated = await updateComment(repoId, commentId, { content: trimmed });
+      setMessages((prev) =>
+        prev.map((c, idx) => {
+          const key = c.id ?? c.commentId ?? `idx-${idx}`;
+          if (key !== commentKey) return c;
+          return updated && typeof updated === "object"
+            ? { ...c, ...updated, content: updated.content ?? trimmed }
+            : { ...c, content: trimmed };
+        })
+      );
+      setEditingCommentKey(null);
+      setEditInput("");
+    } catch (err) {
+      setCommError(err.response?.data?.message || "Failed to update comment.");
+      console.error("Failed to update comment:", err);
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
   // Delete top-level comment
-  const handleDeleteComment = async (commentId) => {
-    if (!repoId || !commentId) return;
+  const handleDeleteComment = async (commentId, commentKey) => {
+    setOpenMenuKey(null);
+    if (!hasSavedRepoUuid) return;
+    if (!commentId) {
+      setCommError("Cannot delete comment: missing comment id from backend response.");
+      return;
+    }
+    setCommError("");
     try {
       await deleteComment(repoId, commentId);
-      setMessages((prev) => prev.filter((c) => c.id !== commentId));
+      setMessages((prev) =>
+        prev.filter((c, idx) => (c.id ?? c.commentId ?? `idx-${idx}`) !== commentKey)
+      );
       setRepliesMap((prev) => {
         const copy = { ...prev };
         delete copy[commentId];
         return copy;
       });
     } catch (err) {
+      setCommError(err.response?.data?.message || "Failed to delete comment.");
       console.error("Failed to delete comment:", err);
     }
   };
@@ -238,17 +357,42 @@ const RepoDetailPage = () => {
     });
   };
 
-  const handleLikeClick = async () => {
+  const handleReactionClick = async (type) => {
     if (!user) {
       navigate("/login");
       return;
     }
+    if (!hasSavedRepoUuid) return;
     try {
-      await toggleLike();
+      if (type === "LIKE") {
+        await toggleLike();
+      } else {
+        await toggleDislike();
+      }
     } catch (err) {
-      console.error("Like toggle error:", err);
+      console.error("Reaction toggle error:", err);
     }
   };
+
+  const handleShareClick = async () => {
+    const shareUrl = window.location.href;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShare(true);
+      setTimeout(() => setCopiedShare(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
+
+  if (repoLoading && !repo) {
+    return (
+      <div className="flex justify-center items-center h-full bg-slate-50">
+        <FontAwesomeIcon icon={faSpinner} className="animate-spin text-green-600 text-2xl mr-3" />
+        <span className="text-slate-600 font-medium">Loading repository...</span>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full bg-slate-50 overflow-hidden">
@@ -295,26 +439,56 @@ const RepoDetailPage = () => {
         </div>
 
         {/* Social actions bar */}
-        <div className="bg-white border-b border-slate-100 px-6 py-2.5 flex items-center gap-6">
+        <div className="bg-white border-b border-slate-100 px-6 py-2.5 flex flex-wrap items-center gap-4">
           <button
-            onClick={handleLikeClick}
-            disabled={toggling}
+            onClick={() => handleReactionClick("LIKE")}
+            disabled={toggling || reactionLoading || !hasSavedRepoUuid}
+            title={!hasSavedRepoUuid ? "Save repository to react" : liked ? "Remove like" : "Like"}
             className={[
-              "flex items-center gap-1.5 text-sm font-medium transition-colors cursor-pointer border-0 bg-transparent disabled:opacity-50",
-              liked ? "text-rose-500" : "text-slate-400 hover:text-rose-400",
+              "flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium transition-colors cursor-pointer border disabled:opacity-50 disabled:cursor-not-allowed",
+              liked
+                ? "bg-green-50 text-green-700 border-green-200"
+                : "bg-transparent text-slate-500 border-transparent hover:bg-slate-50 hover:text-green-600",
             ].join(" ")}
           >
-            <FontAwesomeIcon icon={faHeart} />
+            <FontAwesomeIcon icon={faThumbsUp} />
             {likesCount} {likesCount === 1 ? "Like" : "Likes"}
+          </button>
+          <button
+            onClick={() => handleReactionClick("DISLIKE")}
+            disabled={toggling || reactionLoading || !hasSavedRepoUuid}
+            title={!hasSavedRepoUuid ? "Save repository to react" : disliked ? "Remove dislike" : "Dislike"}
+            className={[
+              "flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium transition-colors cursor-pointer border disabled:opacity-50 disabled:cursor-not-allowed",
+              disliked
+                ? "bg-rose-50 text-rose-600 border-rose-200"
+                : "bg-transparent text-slate-500 border-transparent hover:bg-slate-50 hover:text-rose-500",
+            ].join(" ")}
+          >
+            <FontAwesomeIcon icon={faThumbsDown} />
+            {dislikesCount} {dislikesCount === 1 ? "Dislike" : "Dislikes"}
           </button>
           <button className="flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-green-600 transition-colors cursor-pointer border-0 bg-transparent">
             <FontAwesomeIcon icon={faComment} />
             {messages.length} Comment{messages.length !== 1 ? "s" : ""}
           </button>
-          <button className="flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-green-600 transition-colors cursor-pointer border-0 bg-transparent">
-            <FontAwesomeIcon icon={faShare} />
-            Share
+          <button
+            onClick={handleShareClick}
+            className="flex items-center gap-1.5 text-sm font-medium text-slate-400 hover:text-green-600 transition-colors cursor-pointer border-0 bg-transparent"
+          >
+            <FontAwesomeIcon icon={copiedShare ? faCheck : faShare} />
+            {copiedShare ? "Copied" : "Share"}
           </button>
+          {reactionError && (
+            <span className="ml-auto text-xs text-rose-500 font-medium">
+              {reactionError}
+            </span>
+          )}
+          {!hasSavedRepoUuid && (
+            <span className="ml-auto text-xs text-amber-600 font-medium">
+              Import repository first to like, dislike, or comment.
+            </span>
+          )}
         </div>
 
         {/* README card */}
@@ -391,69 +565,162 @@ const RepoDetailPage = () => {
               <div className="text-center text-xs text-red-400 py-4">{commError}</div>
             )}
 
-            {!commLoading && !commError && messages.length === 0 && (
+            {!hasSavedRepoUuid && !commLoading && (
+              <div className="text-center text-xs text-slate-400 py-8">
+                Import/save this repository to view or post comments.
+              </div>
+            )}
+
+            {hasSavedRepoUuid && !commLoading && !commError && messages.length === 0 && (
               <div className="text-center text-xs text-slate-300 py-8">
                 No comments yet. Start the conversation!
               </div>
             )}
 
             {/* Comment Cards with nested replies */}
-            {messages.map((comment) => {
-              const isOwnComment = user && comment.username === user.username;
-              const commentReplies = repliesMap[comment.id] || [];
-              const isOpen = openReplies[comment.id];
-              const isReplying = activeReplyId === comment.id;
-              const avatarColor = getAvatarColor(comment.username);
+            {messages.map((comment, idx) => {
+              const commentId = comment.id ?? comment.commentId ?? null;
+              const commentKey = commentId ?? `idx-${idx}`;
+              const isOwnComment = Boolean(
+                user &&
+                  ((comment.userId && user.id && comment.userId === user.id) ||
+                    (comment.username && comment.username === user.username))
+              );
+              const authorName =
+                comment.username ||
+                (isOwnComment
+                  ? user.username
+                  : comment.userId
+                    ? `User ${String(comment.userId).slice(0, 6)}`
+                    : "User");
+              const commentReplies = commentId ? repliesMap[commentId] || [] : [];
+              const isOpen = commentId ? openReplies[commentId] : false;
+              const isReplying = commentId ? activeReplyId === commentId : false;
+              const isEditing = editingCommentKey === commentKey;
+              const isMenuOpen = openMenuKey === commentKey;
+              const avatarColor = getAvatarColor(authorName);
 
               return (
-                <div key={comment.id} className="flex flex-col gap-1.5 border-b border-slate-50 pb-3 last:border-b-0">
-                  {/* Top: author + time + delete */}
+                <div key={commentKey} className="flex flex-col gap-1.5 border-b border-slate-50 pb-3 last:border-b-0">
+                  {/* Top: author + time + three-dot menu */}
                   <div className="flex items-start gap-2.5">
                     <div
                       style={{ backgroundColor: avatarColor }}
                       className="w-7 h-7 rounded-full flex-shrink-0 flex items-center justify-center text-[11px] font-bold text-white shadow-xs"
                     >
-                      {comment.username ? comment.username[0].toUpperCase() : "?"}
+                      {authorName[0]?.toUpperCase() || "?"}
                     </div>
 
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-1">
                         <span className="text-xs font-semibold text-slate-800 truncate">
-                          {comment.username}
+                          {authorName}
                           {isOwnComment && (
                             <span className="ml-1 text-[10px] text-green-600 font-normal">(you)</span>
                           )}
                         </span>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 relative">
                           <span className="text-[10px] text-slate-400">
                             {formatTime(comment.createdAt)}
                           </span>
                           {isOwnComment && (
-                            <button
-                              onClick={() => handleDeleteComment(comment.id)}
-                              title="Delete comment"
-                              className="text-slate-300 hover:text-red-500 border-0 bg-transparent p-0 cursor-pointer transition-colors"
+                            <div
+                              className="relative"
+                              onMouseDown={(e) => e.stopPropagation()}
                             >
-                              <FontAwesomeIcon icon={faTrash} className="text-[10px]" />
-                            </button>
+                              <button
+                                type="button"
+                                aria-label="Comment options"
+                                onClick={() =>
+                                  setOpenMenuKey((prev) =>
+                                    prev === commentKey ? null : commentKey
+                                  )
+                                }
+                                className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 border-0 bg-transparent cursor-pointer transition-colors"
+                              >
+                                <FontAwesomeIcon icon={faEllipsisVertical} className="text-[11px]" />
+                              </button>
+
+                              {isMenuOpen && (
+                                <div className="absolute right-0 top-full mt-1 z-30 w-28 bg-white border border-slate-200 rounded-lg shadow-lg py-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleStartEdit(commentKey, comment)}
+                                    className="w-full px-3 py-1.5 text-left text-xs text-slate-700 hover:bg-slate-50 flex items-center gap-2 border-0 bg-transparent cursor-pointer"
+                                  >
+                                    <FontAwesomeIcon icon={faPen} className="text-[10px] text-slate-500" />
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteComment(commentId, commentKey)}
+                                    className="w-full px-3 py-1.5 text-left text-xs text-red-600 hover:bg-red-50 flex items-center gap-2 border-0 bg-transparent cursor-pointer"
+                                  >
+                                    <FontAwesomeIcon icon={faTrash} className="text-[10px]" />
+                                    Delete
+                                  </button>
+                                </div>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
 
-                      {/* Content bubble */}
-                      <div className="mt-1 p-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-700 leading-relaxed break-words">
-                        {comment.content}
-                      </div>
+                      {/* Content bubble or inline edit box */}
+                      {isEditing ? (
+                        <div className="mt-1.5 flex flex-col gap-1.5">
+                          <input
+                            type="text"
+                            value={editInput}
+                            onChange={(e) => setEditInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !editSaving) {
+                                handleSaveEdit(commentId, commentKey);
+                              } else if (e.key === "Escape") {
+                                setEditingCommentKey(null);
+                                setEditInput("");
+                              }
+                            }}
+                            className="w-full px-2.5 py-1.5 bg-white border border-green-400 rounded-lg text-xs text-slate-700 outline-none"
+                            autoFocus
+                          />
+                          <div className="flex items-center gap-1.5 justify-end">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingCommentKey(null);
+                                setEditInput("");
+                              }}
+                              className="px-2 py-1 text-[11px] text-slate-500 hover:text-slate-700 border-0 bg-transparent cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveEdit(commentId, commentKey)}
+                              disabled={!editInput.trim() || editSaving}
+                              className="px-2.5 py-1 bg-green-500 hover:bg-green-600 disabled:opacity-50 text-white rounded text-[11px] font-medium border-0 cursor-pointer flex items-center gap-1"
+                            >
+                              {editSaving && <FontAwesomeIcon icon={faSpinner} className="animate-spin text-[10px]" />}
+                              Save
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="mt-1 p-2.5 bg-slate-50 border border-slate-100 rounded-xl text-xs text-slate-700 leading-relaxed break-words">
+                          {comment.content}
+                        </div>
+                      )}
 
                       {/* Action buttons under comment */}
                       <div className="flex items-center gap-3 mt-1.5 text-[11px]">
-                        {user && (
+                        {user && commentId && (
                           <button
                             onClick={() => {
-                              if (activeReplyId === comment.id) {
+                              if (activeReplyId === commentId) {
                                 setActiveReplyId(null);
                               } else {
-                                setActiveReplyId(comment.id);
+                                setActiveReplyId(commentId);
                                 setReplyInput("");
                               }
                             }}
@@ -464,9 +731,9 @@ const RepoDetailPage = () => {
                           </button>
                         )}
 
-                        {commentReplies.length > 0 && (
+                        {commentReplies.length > 0 && commentId && (
                           <button
-                            onClick={() => toggleRepliesView(comment.id)}
+                            onClick={() => toggleRepliesView(commentId)}
                             className="flex items-center gap-1 text-green-600 hover:text-green-700 border-0 bg-transparent p-0 cursor-pointer font-medium transition-colors"
                           >
                             <FontAwesomeIcon
@@ -479,7 +746,7 @@ const RepoDetailPage = () => {
                       </div>
 
                       {/* Inline Reply Input Box */}
-                      {isReplying && (
+                      {isReplying && commentId && (
                         <div className="mt-2 pl-2 border-l-2 border-green-500 flex flex-col gap-1.5">
                           <div className="flex items-center gap-1.5 bg-slate-100 rounded-lg p-1.5">
                             <input
@@ -488,15 +755,15 @@ const RepoDetailPage = () => {
                               onChange={(e) => setReplyInput(e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === "Enter" && !replySending) {
-                                  handleSendReply(comment.id);
+                                  handleSendReply(commentId);
                                 }
                               }}
-                              placeholder={`Reply to @${comment.username}…`}
+                              placeholder={`Reply to @${authorName}…`}
                               className="flex-1 bg-transparent border-0 outline-none text-xs text-slate-700 placeholder-slate-400"
                               autoFocus
                             />
                             <button
-                              onClick={() => handleSendReply(comment.id)}
+                              onClick={() => handleSendReply(commentId)}
                               disabled={!replyInput.trim() || replySending}
                               className="px-2.5 py-1 bg-green-500 hover:bg-green-600 disabled:opacity-50 text-white rounded text-[11px] font-medium border-0 cursor-pointer flex items-center gap-1"
                             >
@@ -517,7 +784,7 @@ const RepoDetailPage = () => {
                       )}
 
                       {/* Nested Replies List */}
-                      {isOpen && commentReplies.length > 0 && (
+                      {isOpen && commentReplies.length > 0 && commentId && (
                         <div className="mt-2.5 pl-3 border-l-2 border-slate-200 flex flex-col gap-2">
                           {commentReplies.map((reply) => {
                             const isOwnReply = user && (reply.username === user.username || reply.userId === user.id);
@@ -544,7 +811,7 @@ const RepoDetailPage = () => {
                                       </span>
                                       {isOwnReply && (
                                         <button
-                                          onClick={() => handleDeleteReply(comment.id, reply.id)}
+                                          onClick={() => handleDeleteReply(commentId, reply.id)}
                                           title="Delete reply"
                                           className="text-slate-300 hover:text-red-500 border-0 bg-transparent p-0 cursor-pointer ml-1"
                                         >
@@ -579,16 +846,22 @@ const RepoDetailPage = () => {
                 value={msgInput}
                 onChange={(e) => setMsgInput(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && !sending && sendMessage()}
-                placeholder={user ? "Write a comment…" : "Log in to join discussion…"}
-                disabled={!user || sending}
+                placeholder={
+                  !user
+                    ? "Log in to join discussion…"
+                    : !hasSavedRepoUuid
+                      ? "Save repository to comment…"
+                      : "Write a comment…"
+                }
+                disabled={!user || !hasSavedRepoUuid || sending}
                 className="flex-1 bg-transparent border-0 outline-none text-xs text-slate-700 placeholder-slate-400 disabled:opacity-50"
               />
               <button
                 onClick={sendMessage}
-                disabled={!msgInput.trim() || sending || !user}
+                disabled={!msgInput.trim() || sending || !user || !hasSavedRepoUuid}
                 className={[
                   "w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 transition-all border-0",
-                  msgInput.trim() && !sending && user
+                  msgInput.trim() && !sending && user && hasSavedRepoUuid
                     ? "bg-green-500 hover:bg-green-600 text-white cursor-pointer shadow-sm"
                     : "bg-slate-200 text-slate-400 cursor-not-allowed",
                 ].join(" ")}

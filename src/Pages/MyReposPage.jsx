@@ -26,10 +26,15 @@ const MyReposPage = () => {
 
   const [activeTab, setActiveTab] = useState("github"); // "github" | "saved"
 
-  const savedIds = useMemo(
-    () => new Set(savedRepos.map((r) => r.id)),
-    [savedRepos]
-  );
+  const savedByGithubId = useMemo(() => {
+    const map = new Map();
+    for (const r of savedRepos) {
+      if (r.githubRepositoryId != null) {
+        map.set(r.githubRepositoryId, r);
+      }
+    }
+    return map;
+  }, [savedRepos]);
 
   if (authLoading) {
     return (
@@ -135,14 +140,17 @@ const MyReposPage = () => {
         <>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6 pt-10 px-1 md:px-10">
             {isGithubTab
-              ? data.map((repo, idx) => (
-                  <MyReposPageCard
-                    key={repo.id ?? idx}
-                    repo={repo}
-                    isImported={savedIds.has(repo.id)}
-                    onImported={() => refetchSaved()}
-                  />
-                ))
+              ? data.map((repo, idx) => {
+                  const savedMatch = savedByGithubId.get(repo.id);
+                  return (
+                    <MyReposPageCard
+                      key={repo.id ?? idx}
+                      repo={savedMatch || repo}
+                      isImported={Boolean(savedMatch)}
+                      onImported={() => refetchSaved()}
+                    />
+                  );
+                })
               : data.map((repo, idx) => (
                   <Card key={repo.id ?? idx} repo={repo} />
                 ))}

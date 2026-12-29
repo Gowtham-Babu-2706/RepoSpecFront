@@ -57,8 +57,17 @@ api.interceptors.response.use(
             }
 
             // Only redirect if we're not on public pages or hitting public endpoints
-            const isPublicRoute = path === "/" || path === "/login" || path === "/register" || path === "/search";
-            const isPublicEndpoint = requestUrl.includes("repo/public") || isAuthAttempt || isHealthPing;
+            const isPublicRoute =
+                path === "/" ||
+                path === "/login" ||
+                path === "/register" ||
+                path === "/search" ||
+                path.startsWith("/repo-detail");
+            const isPublicEndpoint =
+                requestUrl.includes("repo/public") ||
+                requestUrl.includes("github/repositories/search") ||
+                isAuthAttempt ||
+                isHealthPing;
 
             if (!isPublicRoute && !isPublicEndpoint) {
                 window.location.href = "/login?error=session_expired";
