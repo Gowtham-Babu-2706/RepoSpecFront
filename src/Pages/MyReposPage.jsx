@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { faArrowRightLong, faSpinner, faFolderOpen, faCloudArrowDown } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useGitHubRepos, useSavedGithubRepos } from "../utils/axios/useUser";
+import { deleteSavedGithubRepository } from "../utils/axios/userApi";
 import { useAuth } from "../context/AuthContext";
 import { Link } from "react-router-dom";
 import { Card, MyReposPageCard } from "../utils/Card";
@@ -25,6 +26,21 @@ const MyReposPage = () => {
   } = useGitHubRepos(canFetch);
 
   const [activeTab, setActiveTab] = useState("github"); // "github" | "saved"
+  const [deleteError, setDeleteError] = useState("");
+
+  const handleDeleteSaved = async (repo) => {
+    setDeleteError("");
+    try {
+      await deleteSavedGithubRepository(repo.id);
+      await refetchSaved();
+    } catch (err) {
+      const respData = err.response?.data;
+      setDeleteError(
+        respData?.message ||
+          (typeof respData === "string" ? respData : "Failed to remove repository.")
+      );
+    }
+  };
 
   const savedByGithubId = useMemo(() => {
     const map = new Map();
@@ -105,6 +121,12 @@ const MyReposPage = () => {
         </button>
       </div>
 
+      {deleteError && (
+        <div className="mx-1 md:mx-10 mt-4 px-4 py-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
+          {deleteError}
+        </div>
+      )}
+
       {isGithubTab && !canFetch ? (
         <div className="text-center py-16 px-4 bg-amber-50 rounded-xl border border-amber-200 my-8 max-w-2xl mx-auto">
           <FontAwesomeIcon icon={faCloudArrowDown} className="text-amber-500 text-4xl mb-3" />
@@ -152,7 +174,11 @@ const MyReposPage = () => {
                   );
                 })
               : data.map((repo, idx) => (
-                  <Card key={repo.id ?? idx} repo={repo} />
+                  <Card
+                    key={repo.id ?? idx}
+                    repo={repo}
+                    onDelete={handleDeleteSaved}
+                  />
                 ))}
           </div>
           <div className="flex justify-center mt-10">

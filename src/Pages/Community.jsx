@@ -1,6 +1,10 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
-import { fetchChatMessages, postChatMessage } from "../utils/axios/chatApi";
+import {
+  fetchChatMessages,
+  postChatMessage,
+  connectCommunityStomp,
+} from "../utils/axios/chatApi";
 import { useNavigate } from "react-router-dom";
 
 /* ─── Helpers ──────────────────────────────────────────────────────────────── */
@@ -56,7 +60,12 @@ const Avatar = ({ username, size = 32 }) => {
   );
 };
 
+const getMessageAuthor = (msg) =>
+  msg?.username ||
+  (msg?.userId ? `User ${String(msg.userId).slice(0, 6)}` : "Member");
+
 const MessageBubble = ({ msg, isOwn }) => {
+  const author = getMessageAuthor(msg);
   return (
     <div
       style={{
@@ -69,13 +78,13 @@ const MessageBubble = ({ msg, isOwn }) => {
       }}
     >
       {/* Avatar */}
-      {!isOwn && <Avatar username={msg.username} size={30} />}
+      {!isOwn && <Avatar username={author} size={30} />}
 
       <div style={{ maxWidth: "65%", display: "flex", flexDirection: "column", alignItems: isOwn ? "flex-end" : "flex-start" }}>
         {/* Name + time */}
         {!isOwn && (
           <span style={{ fontSize: 11, color: "#94a3b8", marginBottom: 3, paddingLeft: 4, fontWeight: 600 }}>
-            {msg.username}
+            {author}
           </span>
         )}
 
@@ -107,7 +116,7 @@ const MessageBubble = ({ msg, isOwn }) => {
         </span>
       </div>
 
-      {isOwn && <Avatar username={msg.username} size={30} />}
+      {isOwn && <Avatar username={author} size={30} />}
     </div>
   );
 };
@@ -121,66 +130,94 @@ const DateDivider = ({ label }) => (
   </div>
 );
 
-const CHAT_POLL_INTERVAL_MS = Number(import.meta.env.VITE_CHAT_POLL_INTERVAL_MS) || 3000;
+const SKELETON_WIDTHS = ["45%", "58%", "38%", "52%", "42%"];
 
 /* ─── Main Community Component ─────────────────────────────────────────────── */
 
 const Community = () => {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const navigate = useNavigate();
 
   const [messages, setMessages] = useState([]);
   const [inputValue, setInputValue] = useState("");
   const [sending, setSending] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [wsConnected, setWsConnected] = useState(false);
   const [error, setError] = useState(null);
-  const [onlineCount] = useState(() => Math.floor(Math.random() * 18) + 5);
 
   const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
-  const lastMessageIdRef = useRef(null);
-  const pollingRef = useRef(null);
+  const stompClientRef = useRef(null);
 
   /* Scroll to the latest message */
   const scrollToBottom = useCallback((behavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView({ behavior });
   }, []);
 
-  /* Load messages from API */
-  const loadMessages = useCallback(async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const data = await fetchChatMessages();
-      setMessages(data);
-      setError(null);
+  /* Load initial history via REST + connect STOMP WebSocket */
+  useEffect(() => {
+    if (!user || !token) return;
 
-      // Auto-scroll only if a new message arrived
-      const latestId = data[data.length - 1]?.id;
-      if (latestId !== lastMessageIdRef.current) {
-        lastMessageIdRef.current = latestId;
-        setTimeout(() => scrollToBottom(), 50);
+    let active = true;
+    const initChat = async () => {
+      setLoading(true);
+      try {
+        const data = await fetchChatMessages();
+        if (!active) return;
+        setMessages(Array.isArray(data) ? data : []);
+        setError(null);
+        setTimeout(() => scrollToBottom("auto"), 50);
+      } catch {
+        if (active) setError("Could not load chat history.");
+      } finally {
+        if (active) setLoading(false);
       }
-    } catch (err) {
-      if (!silent) setError("Could not connect to chat. Please log in.");
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  }, [scrollToBottom]);
+    };
 
-  /* Initial load + start polling every 3 seconds */
-  useEffect(() => {
-    if (!user) return;
-    loadMessages(false);
-    pollingRef.current = setInterval(() => loadMessages(true), CHAT_POLL_INTERVAL_MS);
-    return () => clearInterval(pollingRef.current);
-  }, [user, loadMessages]);
+    initChat();
 
-  /* Redirect unauthenticated users */
-  useEffect(() => {
-    if (user === null) {
-      // user is null (not loading) → not logged in
-    }
-  }, [user, navigate]);
+    const client = connectCommunityStomp({
+      token,
+      onConnect: () => {
+        if (!active) return;
+        setWsConnected(true);
+        setError(null);
+      },
+      onDisconnect: () => {
+        if (active) setWsConnected(false);
+      },
+      onError: () => {
+        if (active) setWsConnected(false);
+      },
+      onMessage: (incoming) => {
+        if (!active || !incoming) return;
+        setMessages((prev) => {
+          const withoutOptimistic = prev.filter(
+            (m) =>
+              !(
+                m.optimistic &&
+                m.userId === incoming.userId &&
+                m.content === incoming.content
+              )
+          );
+          if (incoming.id && withoutOptimistic.some((m) => m.id === incoming.id)) {
+            return withoutOptimistic;
+          }
+          return [...withoutOptimistic, incoming];
+        });
+        setTimeout(() => scrollToBottom(), 50);
+      },
+    });
+
+    stompClientRef.current = client;
+
+    return () => {
+      active = false;
+      client.disconnect();
+      stompClientRef.current = null;
+      setWsConnected(false);
+    };
+  }, [user, token, scrollToBottom]);
 
   /* Send message handler */
   const handleSend = async () => {
@@ -189,8 +226,8 @@ const Community = () => {
 
     setSending(true);
     setInputValue("");
+    setError(null);
 
-    // Optimistic update — immediately show the message
     const optimisticMsg = {
       id: `temp-${Date.now()}`,
       content,
@@ -203,12 +240,20 @@ const Community = () => {
     setTimeout(() => scrollToBottom(), 50);
 
     try {
-      await postChatMessage(content);
-      await loadMessages(true); // refresh to get real ID + server time
-    } catch (err) {
-      // Revert optimistic message on failure
+      const sentViaWs = stompClientRef.current?.sendMessage(content, user.username);
+      if (!sentViaWs) {
+        const saved = await postChatMessage(content, user.username);
+        setMessages((prev) => {
+          const filtered = prev.filter((m) => m.id !== optimisticMsg.id);
+          if (saved?.id && filtered.some((m) => m.id === saved.id)) {
+            return filtered;
+          }
+          return [...filtered, saved];
+        });
+      }
+    } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimisticMsg.id));
-      setInputValue(content); // restore input
+      setInputValue(content);
       setError("Failed to send message. Please try again.");
     } finally {
       setSending(false);
@@ -351,13 +396,19 @@ const Community = () => {
                     width: 7,
                     height: 7,
                     borderRadius: "50%",
-                    background: "#22c55e",
+                    background: wsConnected ? "#22c55e" : "#f59e0b",
                     animation: "pulse-dot 2s ease-in-out infinite",
-                    boxShadow: "0 0 6px rgba(34,197,94,0.6)",
+                    boxShadow: wsConnected
+                      ? "0 0 6px rgba(34,197,94,0.6)"
+                      : "0 0 6px rgba(245,158,11,0.6)",
                   }}
                 />
-                <span style={{ fontSize: 12, color: "#64748b", fontWeight: 500 }}>
-                  {onlineCount} members online
+                <span style={{ fontSize: 12, color: "#94a3b8", fontWeight: 500 }}>
+                  {user
+                    ? wsConnected
+                      ? "Live WebSocket connected"
+                      : "Connecting to live chat…"
+                    : "Sign in to chat"}
                 </span>
               </div>
             </div>
@@ -406,10 +457,10 @@ const Community = () => {
           {/* Loading skeleton */}
           {user && loading && (
             <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingTop: 8 }}>
-              {[...Array(5)].map((_, i) => (
+              {SKELETON_WIDTHS.map((width, i) => (
                 <div key={i} style={{ display: "flex", gap: 10, flexDirection: i % 2 === 0 ? "row" : "row-reverse" }}>
                   <div className="skeleton-line" style={{ width: 30, height: 30, borderRadius: "50%", flexShrink: 0 }} />
-                  <div className="skeleton-line" style={{ width: `${30 + Math.random() * 30}%`, height: 44, borderRadius: 12 }} />
+                  <div className="skeleton-line" style={{ width, height: 44, borderRadius: 12 }} />
                 </div>
               ))}
             </div>

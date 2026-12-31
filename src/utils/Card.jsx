@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faStar, faCodeBranch, faExternalLinkAlt, faCalendarAlt, faLock, faGlobe, faCheck, faSpinner, faTriangleExclamation } from "@fortawesome/free-solid-svg-icons";
+import { faStar, faCodeBranch, faExternalLinkAlt, faCalendarAlt, faLock, faGlobe, faCheck, faSpinner, faTriangleExclamation, faTrash } from "@fortawesome/free-solid-svg-icons";
 import { saveGithubRepository } from "./axios/userApi";
 
 
@@ -12,9 +12,10 @@ const getRepoDetailPath = (repo) =>
     ? `/repo-detail/${repo.id}`
     : "/repo-detail";
 
-export const Card = ({ repo }) => {
+export const Card = ({ repo, onDelete }) => {
 
   const navigate = useNavigate();
+  const [deleting, setDeleting] = useState(false);
   if (!repo) return null;
 
   const repoName = repo.repoName || repo.name || repo.full_name || repo.fullName || "Repository";
@@ -112,17 +113,40 @@ export const Card = ({ repo }) => {
             Updated {formattedDate}
           </span>
 
-          {/* GitHub link button */}
-          <a
-            href={fullLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-black hover:bg-gray-800 text-white rounded-lg text-xs font-semibold transition"
-          >
-            GitHub
-            <FontAwesomeIcon icon={faExternalLinkAlt} className="text-[10px]" />
-          </a>
+          {/* GitHub link & optional delete button */}
+          <div className="flex items-center gap-2">
+            {onDelete && repo.id && (
+              <button
+                type="button"
+                disabled={deleting}
+                title="Remove from RepoSpec"
+                onClick={async (e) => {
+                  e.stopPropagation();
+                  if (deleting) return;
+                  setDeleting(true);
+                  try {
+                    await onDelete(repo);
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+              >
+                <FontAwesomeIcon icon={deleting ? faSpinner : faTrash} className={`text-[10px] ${deleting ? "animate-spin" : ""}`} />
+                Remove
+              </button>
+            )}
+            <a
+              href={fullLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-black hover:bg-gray-800 text-white rounded-lg text-xs font-semibold transition"
+            >
+              GitHub
+              <FontAwesomeIcon icon={faExternalLinkAlt} className="text-[10px]" />
+            </a>
+          </div>
 
         </div>
 

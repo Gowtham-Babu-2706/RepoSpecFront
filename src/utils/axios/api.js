@@ -12,6 +12,9 @@ import axios from "axios";
 
 export const GATEWAY_ORIGIN = import.meta.env.VITE_API_ORIGIN || "http://localhost:8080";
 export const GITHUB_OAUTH_PATH = import.meta.env.VITE_GITHUB_OAUTH_PATH || "/oauth2/authorization/github";
+export const WS_COMMUNITY_URL =
+    import.meta.env.VITE_WS_COMMUNITY_URL ||
+    `${GATEWAY_ORIGIN.replace(/^http/, "ws")}${import.meta.env.VITE_WS_COMMUNITY_PATH || "/ws-native"}`;
 
 const api = axios.create({
     baseURL: import.meta.env.VITE_API_BASE_URL || `${GATEWAY_ORIGIN}/api/v1`,
